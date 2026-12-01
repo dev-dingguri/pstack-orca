@@ -2,6 +2,16 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.16.2 - handle stuck starts, follow-ups, and closes for unsupervised Codex workers
+
+A Claude Code session ran 21 unsupervised Codex workers on 2026-11-30 (Orca 1.4.256, Codex CLI 0.170.0, Windows). Two starts stalled, a follow-up was submitted twice, and most first `terminal close` calls failed.
+
+- orca-delegate's unsupervised launch starts several workers one at a time and confirms each start line. A start that ends in a model-capacity error, or sits without a reply at 0% context, gets a fresh launch with the same contract instead of typed input, since input during a running turn joins that turn.
+- Progress is judged from the result file and `tui-idle`, not from the elapsed time in a screen read, which lagged.
+- A follow-up after the turn ends is sent once with `terminal send --enter --wait-submit`, followed by at most one bare Enter. A follow-up that returned only `input_accepted` and did not show in the composer was later submitted together with an earlier send.
+- `terminal close` repeats until it returns `ok: true`, and the contract directory is deleted only then. The first close often returned `ok: false`, and the repeat succeeded.
+- The section records these observations with their versions.
+
 ## 0.16.1 - read a cross-provider entry's model from its provider's sheet and tighten unsupervised launches
 
 A Claude Code session and a Codex session each keep their own `pstack-models.md`. A Codex entry in the Claude Code sheet used to fix the Codex model and effort there, so the same Codex choice had to be kept in two files.
