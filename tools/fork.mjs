@@ -127,7 +127,8 @@ export function effortSection(levels, defaultEffort) {
     "(`@claude`, `@codex`, written without a space) to run-role. `inherit-parent` or `auto` still omits `model` " +
     "at every level. run-role passes the level as the dispatch's effort field and keeps the `subagent_type` the " +
     "calling skill prescribes. That is `effort` on the Claude Code `Agent` call, `reasoning_effort` on Codex's " +
-    "`spawn_agent`, and `--effort` on an Orca worker."
+    "`spawn_agent`, and `--effort` on an Orca worker. On Codex, run-role passes `model` and `reasoning_effort` " +
+    "only as the platform mapping's schema check allows."
   );
 }
 
@@ -149,7 +150,7 @@ export function setupModelsSection(models) {
 
 // The override sheet the setup skill writes for users. The preamble is fixed;
 // the role rows come from models.json.
-export function overrideSheetBlock(models) {
+export function overrideSheetBlock(models, envOptOutSentence) {
   const rows = models.roles.map((r) => `${r.role}: ${roleEntries(models, r).join(", ")}`).join("\n");
   return (
     "# pstack model configuration\n\n" +
@@ -166,7 +167,8 @@ export function overrideSheetBlock(models) {
     "the role's subagent then runs at that level, each entry of a panel list on its own. " +
     "`default effort` sets the level for a value without one; `session` uses the runtime's platform mapping to start from the parent session's effort. On Codex this requires active-turn metadata or an explicit effort choice. " +
     "`session hook: off` stops the Claude Code or Codex SessionStart hook from injecting the poteto-mode mandate; " +
-    "any other value, or no line, leaves it on.\n\n" +
+    "any other value, or no line, leaves it on. " +
+    envOptOutSentence + "\n\n" +
     rows +
     `\n\ndefault effort: ${models.defaultEffort}\nsession hook: on`
   );

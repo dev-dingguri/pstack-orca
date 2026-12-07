@@ -2,13 +2,14 @@
 // injected unless that runtime's model sheet turns it off.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { agentSkills } from "../tools/generate.mjs";
-import { sheetCases, writeSheet } from "./session-hook-sheets.mjs";
+import { SESSION_START_STATUS, sheetReadersIn } from "../tools/runtimes.mjs";
+import { sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
 const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
@@ -22,6 +23,19 @@ const sessionStart = Object.fromEntries(
     JSON.parse(readFileSync(join(pluginRoot, file), "utf8")).hooks.SessionStart[0],
   ]),
 );
+
+// The declared reader every runtime below runs, and the RUNTIMES row (or
+// Claude Code) each key's first word stands for. sheetCasesFor refuses a pair
+// that tools/runtimes.mjs does not declare with this file as its cases.
+const SESSION_START_SH = "plugins/pstack/hooks/session-start.sh";
+const ROWS = {
+  claude: "Claude Code",
+  codex: "Codex",
+};
+
+// Codex puts the plugin's path into the command string itself, so a hook can
+// run without CLAUDE_PLUGIN_ROOT in its environment.
+const expandRoot = (command, root) => command.replaceAll("${CLAUDE_PLUGIN_ROOT}", root);
 
 // CODEX_HOME and CLAUDE_CONFIG_DIR are only present when the user has
 // relocated that runtime's directory. PLUGIN_ROOT is a generic name any shell
@@ -40,19 +54,37 @@ const runtimes = {
     sheetDir: "codex-home",
     env: (sheetRoot) => ({ CODEX_HOME: sheetRoot }),
   },
+  // Codex may not export CLAUDE_PLUGIN_ROOT, and starts the hook in the
+  // session's directory, so the hook finds the plugin from its own path.
+  "codex without CLAUDE_PLUGIN_ROOT": {
+    hooks: "codex",
+    sheetDir: ".codex",
+    cwd: tmpdir(),
+    command: expandRoot(sessionStart.codex.hooks[0].command, pluginRoot),
+    env: () => ({ CLAUDE_PLUGIN_ROOT: undefined }),
+  },
+  "codex with CODEX_HOME without CLAUDE_PLUGIN_ROOT": {
+    hooks: "codex",
+    sheetDir: "codex-home",
+    cwd: tmpdir(),
+    command: expandRoot(sessionStart.codex.hooks[0].command, pluginRoot),
+    env: (sheetRoot) => ({ CLAUDE_PLUGIN_ROOT: undefined, CODEX_HOME: sheetRoot }),
+  },
 };
 
-function runHook(runtime, sheet, command = sessionStart[runtimes[runtime].hooks].hooks[0].command) {
+function runHook(runtime, sheet, command, extraEnv = {}, sheetDirOverride) {
   const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
-  const { sheetDir, env } = runtimes[runtime];
-  const sheetRoot = join(home, sheetDir);
+  const { sheetDir, env, cwd, hooks } = runtimes[runtime];
+  command ??= runtimes[runtime].command ?? sessionStart[hooks].hooks[0].command;
+  const sheetRoot = join(home, sheetDirOverride ?? sheetDir);
   if (sheet !== null) {
-    mkdirSync(sheetRoot);
+    mkdirSync(sheetRoot, { recursive: true });
     writeSheet(join(sheetRoot, "pstack-models.md"), sheet);
   }
   try {
     const r = spawnSync("sh", ["-c", command], {
-      env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, ...env(sheetRoot) },
+      cwd: typeof cwd === "function" ? cwd(home) : cwd,
+      env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot, ...env(sheetRoot), ...extraEnv },
       encoding: "utf8",
     });
     return { status: r.status, out: r.stdout, err: r.stderr };
@@ -67,17 +99,17 @@ describe("SessionStart hook", () => {
   test("declares the hook in the Codex manifest", () => {
     expect(codexManifest.hooks).toBe("./hooks/codex-hooks.json");
     expect(sessionStart.claude.matcher).toBe("startup|resume|clear|compact");
-    expect(sessionStart.codex.matcher).toBe("startup|resume|clear|compact");
+    expect(sessionStart.codex.matcher).toBe("startup|resume|clear|compact|fork");
   });
 
   // Codex shows a hook without a statusMessage under a generic label when it
   // asks the user to trust it.
   test("names the hook for Claude Code and Codex", () => {
-    expect(sessionStart.claude.hooks[0].statusMessage).toBe("Loading pstack routing");
-    expect(sessionStart.codex.hooks[0].statusMessage).toBe("Loading pstack routing");
+    expect(sessionStart.claude.hooks[0].statusMessage).toBe(SESSION_START_STATUS);
+    expect(sessionStart.codex.hooks[0].statusMessage).toBe(SESSION_START_STATUS);
   });
 
-  test("names only skills that exist", () => {
+  test("the mandate names only skills that exist", () => {
     const named = [...mandate.matchAll(/(?:pstack:|`\/)([a-z0-9-]+)/g)].map((m) => m[1]);
     const skills = new Set(agentSkills(join(pluginRoot, "skills")).map(({ name }) => name));
     expect(named).toContain("poteto-mode");
@@ -93,7 +125,15 @@ describe("SessionStart hook", () => {
     });
   }
 
-  for (const runtime of Object.keys(runtimes)) {
+  test("every row that names this file for session-start.sh runs the sheet cases here", () => {
+    const run = [...new Set(Object.keys(runtimes).map((runtime) => ROWS[runtime.split(" ")[0]]))].sort();
+    const declared = sheetReadersIn("tests/session-hook.test.mjs")
+      .filter((reader) => reader.file === SESSION_START_SH)
+      .map((reader) => reader.runtime);
+    expect(run).toEqual(declared.sort());
+  });
+
+  for (const [runtime, config] of Object.entries(runtimes)) {
     const expected = (off) => (off ? "" : mandate);
     describe(runtime, () => {
       test("injects the mandate when no sheet exists", () => {
@@ -108,14 +148,30 @@ describe("SessionStart hook", () => {
         expect({ status: r.status, out: r.out }).toEqual({ status: 0, out: expected(false) });
       });
 
-      for (const { name, sheet, off } of sheetCases) {
-        test(`${off ? "injects nothing" : "injects the mandate"} when the sheet has ${name}`, () => {
+      for (const { name, sheet, off } of sheetCasesFor(ROWS[runtime.split(" ")[0]], SESSION_START_SH, "tests/session-hook.test.mjs")) {
+        test(`${off ? "leaves out the mandate" : "injects the mandate"} when the sheet has ${name}`, () => {
           const r = runHook(runtime, sheet);
           expect(r).toEqual({ status: 0, out: expected(off), err: "" });
         });
       }
+
+      // A cloud session starts with an empty home, so no user sheet survives it.
+      for (const [label, value, off] of sessionHookValues) {
+        test(`${off ? "injects nothing" : "injects the mandate"} when PSTACK_SESSION_HOOK is ${label} and no sheet exists`, () => {
+          const r = runHook(runtime, null, undefined, { PSTACK_SESSION_HOOK: value });
+          expect(r).toEqual({ status: 0, out: expected(off), err: "" });
+        });
+      }
+
+      for (const [value, sheet] of [["off", "session hook: on\n"], ["on", "session hook: off\n"]]) {
+        test(`injects nothing when PSTACK_SESSION_HOOK is "${value}" and the sheet has "${sheet.trim()}"`, () => {
+          const r = runHook(runtime, sheet, undefined, { PSTACK_SESSION_HOOK: value });
+          expect(r).toEqual({ status: 0, out: expected(true), err: "" });
+        });
+      }
     });
   }
+
   test("a Claude Code project's own sheet replaces the user's sheet", () => {
     const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
     const project = join(home, "project");
@@ -162,4 +218,96 @@ describe("SessionStart hook", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test("each runtime reads only its own sheet", () => {
+    const home = mkdtempSync(join(tmpdir(), "pstack-hook-"));
+    try {
+      const run = (runtime) =>
+        spawnSync("sh", ["-c", sessionStart[runtime].hooks[0].command], {
+          env: { PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_ROOT: pluginRoot },
+          encoding: "utf8",
+        }).stdout;
+      mkdirSync(join(home, ".claude"));
+      writeFileSync(join(home, ".claude", "pstack-models.md"), "session hook: off\n");
+      expect(run("claude")).toBe("");
+      expect(run("codex")).toBe(mandate);
+      rmSync(join(home, ".claude"), { recursive: true });
+      mkdirSync(join(home, ".codex"));
+      writeFileSync(join(home, ".codex", "pstack-models.md"), "session hook: off\n");
+      expect(run("claude")).toBe(mandate);
+      expect(run("codex")).toBe("");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+// Codex expands ${CLAUDE_PLUGIN_ROOT} inside the command string but may leave
+// the variable out of the hook's environment, so the hook reads its own
+// copy of the plugin, wherever Codex installed it.
+describe("Codex SessionStart without CLAUDE_PLUGIN_ROOT", () => {
+  // A plugin copy whose path has a space, beside a directory the session starts in.
+  function withCopy(name, body) {
+    const tmp = mkdtempSync(join(tmpdir(), "pstack-codex-"));
+    const copy = (dir) => {
+      const root = join(tmp, "plugin cache", dir);
+      for (const sub of ["hooks", "skills/setup-pstack/scripts"]) cpSync(join(pluginRoot, sub), join(root, sub), { recursive: true });
+      writeFileSync(join(root, "hooks/session-start-context.md"), `mandate from ${dir}\n`);
+      return root;
+    };
+    mkdirSync(join(tmp, "project dir"), { recursive: true });
+    try {
+      return body({ tmp, root: copy(name), copy, project: join(tmp, "project dir"), home: join(tmp, "home") });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  const run = (command, { home, cwd, env = {} }) => {
+    const r = spawnSync("sh", ["-c", command], { cwd, env: { PATH: process.env.PATH, HOME: home, ...env }, encoding: "utf8" });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  const shipped = sessionStart.codex.hooks[0].command;
+
+  test("runs the shipped command from an install path with spaces, started in another directory", () =>
+    withCopy("pstack 0.9", ({ root, project, home }) => {
+      expect(run(expandRoot(shipped, root), { home, cwd: project })).toEqual({ status: 0, out: "mandate from pstack 0.9\n", err: "" });
+    }));
+
+  test("reads the sheet through the plugin's own reader", () =>
+    withCopy("pstack 0.9", ({ root, project, home }) => {
+      mkdirSync(join(home, ".codex"), { recursive: true });
+      writeFileSync(join(home, ".codex", "pstack-models.md"), "session hook: on\n");
+      // A reader that turns the hook off proves the hook ran the copy's reader.
+      writeFileSync(join(root, "skills/setup-pstack/scripts/read-sheet.sh"), "#!/bin/sh\necho 'session hook: off'\n");
+      expect(run(expandRoot(shipped, root), { home, cwd: project })).toEqual({ status: 0, out: "", err: "" });
+    }));
+
+  test("an explicit CLAUDE_PLUGIN_ROOT still names the plugin", () =>
+    withCopy("pstack 0.9", ({ root, copy, project, home }) => {
+      const other = copy("other pstack");
+      const env = { CLAUDE_PLUGIN_ROOT: other };
+      expect(run(expandRoot(shipped, root), { home, cwd: project, env })).toEqual({ status: 0, out: "mandate from other pstack\n", err: "" });
+    }));
+
+  test("an empty CLAUDE_PLUGIN_ROOT counts as unset", () =>
+    withCopy("pstack 0.9", ({ root, project, home }) => {
+      const env = { CLAUDE_PLUGIN_ROOT: "" };
+      expect(run(expandRoot(shipped, root), { home, cwd: project, env })).toEqual({ status: 0, out: "mandate from pstack 0.9\n", err: "" });
+    }));
+
+  // `cd` prints its target when CDPATH supplies it, which would join the plugin root to its own copy.
+  test("finds the plugin from a relative script path, whatever CDPATH holds", () =>
+    withCopy("pstack 0.9", ({ tmp, project, home }) => {
+      const decoy = join(tmp, "decoy");
+      mkdirSync(join(decoy, "pstack 0.9", "hooks"), { recursive: true });
+      const cwd = join(tmp, "plugin cache");
+      for (const script of ["pstack 0.9/hooks/session-start.sh", "./pstack 0.9/hooks/session-start.sh"]) {
+        expect(run(`sh "${script}" codex`, { home, cwd, env: { CDPATH: decoy } })).toEqual({ status: 0, out: "mandate from pstack 0.9\n", err: "" });
+      }
+      expect(run(`cd '${join(cwd, "pstack 0.9", "hooks")}' && sh session-start.sh codex`, { home, cwd: project })).toEqual({
+        status: 0,
+        out: "mandate from pstack 0.9\n",
+        err: "",
+      });
+    }));
 });

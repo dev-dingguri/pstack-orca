@@ -1,0 +1,95 @@
+{
+  "unknown": {},
+  "variantClaims": [
+    {
+      "runtime": "codex",
+      "variant": "unlisted-model",
+      "absentIn": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+      ],
+      "tool": "close_agent",
+      "fallbackTool": "interrupt_agent",
+      "row": "Stop a subagent (`TaskStop`)",
+      "cell": "`close_agent` or `interrupt_agent`, whichever the session exposes. See [Agent lifecycle](#agent-lifecycle).",
+      "why": "codex-tools.md uses close_agent in the classic toolset (unlisted-model) and interrupt_agent in the code-mode variants"
+    }
+  ],
+  "exceptions": [
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "shell"
+      ],
+      "why": "no probed variant of Codex 0.173.0-alpha.4.1 sent a shell tool; each sent exec_command. A configuration the probe does not try may still send shell, since `codex features list` shows a stable shell_tool flag"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "cat",
+        "head",
+        "tail"
+      ],
+      "phrase": "`shell` (`cat`, `head`, `tail`)",
+      "why": "commands the Read a file row runs through Codex's shell tool, not tools or parameters"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "rg",
+        "grep",
+        "find",
+        "ls"
+      ],
+      "phrase": "`shell` (`rg`, `grep`, `find`, `ls`)",
+      "why": "commands the search row runs through Codex's shell tool, not tools or parameters"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "curl",
+        "wget"
+      ],
+      "phrase": "`shell` with `curl` / `wget`",
+      "why": "commands the Fetch a URL row runs through Codex's shell tool, not tools or parameters"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "poteto-mode"
+      ],
+      "why": "the skill whose directory the principle-leaf row resolves, not a tool"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "workspace-write"
+      ],
+      "why": "the Codex sandbox mode the Autopilot store row names, not a tool"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "update_plan"
+      ],
+      "why": "no probed variant of Codex 0.173.0-alpha.4.1 sent update_plan, although the name occurs in the binary. Whether a signed-in session sends it is unknown"
+    },
+    {
+      "runtime": "codex",
+      "tool": null,
+      "tokens": [
+        "session_meta"
+      ],
+      "why": "a rollout record type the transcript row reads from a file, not a tool"
+    }
+  ]
+}

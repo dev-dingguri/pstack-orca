@@ -16,9 +16,17 @@ if [ "$(od -An -tx1 -N2 "$sheet" | tr -d ' ')" = fffe ]; then
   utf16=true
 fi
 bom=$(printf '\357\273\277')
-cr=$(printf '\r')
+stx=$(printf '\002')
+etx=$(printf '\003')
 # Command substitution in the callers drops NUL bytes, which would join the
 # text around a NUL into a line the sheet never held. NUL travels as \001
 # instead: neither byte can appear in a line any consumer accepts.
-if $utf16; then iconv -f UTF-16LE -t UTF-8 "$sheet"; else cat "$sheet"; fi |
-  tr '\000' '\001' | sed -e "1s/^$bom//" -e "s/$cr\$//"
+# sed drops one CR only when an LF follows it. Appending \003 at EOF keeps a
+# lone CR at EOF from sitting at sed's $, so it survives as \001 like any other
+# non-CRLF carriage return (and any \002 or \003 in the sheet becomes \001
+# first). Under Git for Windows' sh, sed, grep, awk and command substitution
+# each drop a CR before an LF, so CR travels as \002 until sed has run.
+{
+  if $utf16; then iconv -f UTF-16LE -t UTF-8 "$sheet"; else cat "$sheet"; fi | tr '\000\002\003\015' '\001\001\001\002'
+  printf '%s' "$etx"
+} | sed -e "1s/^$bom//" -e "s/$stx\$//" -e "s/$etx\$//" | tr '\002' '\001'

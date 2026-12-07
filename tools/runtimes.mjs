@@ -1,38 +1,45 @@
-// The runtimes other than Claude Code that pstack ships to: the table the
-// generator iterates, with each runtime's Model names renderer, models.json
-// check, versioned manifest, packaging validator, and hooks files. pstack-orca
-// ships Claude Code and Codex only; it drops the port's other runtime builds,
-// whose sheet readers reject the fork's model@provider entries.
+// Registry of every runtime pstack ships to. Each harness lives in its own
+// adapter module under tools/harnesses/<id>.mjs, owning its manifest,
+// validator, model-names renderer, obligations, and generator hooks.
+//
+// `RUNTIMES` holds every non-Claude runtime in presentation order (which
+// controls poteto-mode's Platform Adaptation sentence and bug-report options);
+// `CLAUDE_CODE` sits beside them in `OBLIGED`. pstack-orca ships Claude Code
+// and Codex only; it drops the port's other runtime builds, whose sheet
+// readers reject the fork's model@provider entries.
+import { SKILLS } from "./plugin.mjs";
 
-import { codexModelNamesSection } from "./fork.mjs";
-import { PLUGIN, SKILLS } from "./plugin.mjs";
+import { CLAUDE_CODE } from "./harnesses/claude.mjs";
+import codex, { codexModelNamesSection, validateCodexMarketplace } from "./harnesses/codex.mjs";
 
-export { codexModelNamesSection };
+import {
+  obligationFaults,
+  registryFaults as checkRegistry,
+  renderWakeUpVerdicts,
+  SESSION_HOOK_OFF_FORMS,
+  WAKE_UP_ANSWERS,
+  WINDOWS_COMMAND_FORMS,
+  WINDOWS_HOOK_FORMS,
+  windowsSessionStart,
+} from "./harnesses/obligations.mjs";
+import { roleSkills, SESSION_START_STATUS } from "./harnesses/shared.mjs";
 
-// Every runtime other than Claude Code that reads the skills through a mapping
-// file under poteto-mode/references/. A row gives the runtime the generated
-// Model names section in its mapping file, a pointer in poteto-mode's
-// Platform Adaptation sentence, and a row with a `key` its
-// models.json block, checked by `checkModels`. A `skillPreambles` runtime also gets a preamble under
-// the first heading of each skill its Per-skill notes table lists.
-// `manifest` is the file the generator stamps VERSION
-// into, `validate` checks the runtime's packaging against the tree once that
-// manifest parses, and `hooks` lists the hooks files the manifest names,
-// relative to the plugin root.
-export const RUNTIMES = [
-  {
-    name: "Codex",
-    key: "codex",
-    mapping: "codex-tools.md",
-    modelNames: codexModelNamesSection,
-    checkModels: tierExamples("codex"),
-    skillPreambles: true,
-    manifest: `${PLUGIN}/.codex-plugin/plugin.json`,
-    validate: ({ manifest, read, pathExists }) =>
-      validateCodexMarketplace(read(".agents/plugins/marketplace.json"), { expectedName: manifest.name, pathExists }),
-    hooks: (manifest) => [manifest.hooks],
-  },
-].map((runtime) => ({
+export {
+  CLAUDE_CODE,
+  codexModelNamesSection,
+  obligationFaults,
+  renderWakeUpVerdicts,
+  roleSkills,
+  SESSION_HOOK_OFF_FORMS,
+  SESSION_START_STATUS,
+  validateCodexMarketplace,
+  WAKE_UP_ANSWERS,
+  WINDOWS_COMMAND_FORMS,
+  WINDOWS_HOOK_FORMS,
+  windowsSessionStart,
+};
+
+export const RUNTIMES = [codex].map((runtime) => ({
   ...runtime,
   tools: `${SKILLS}/poteto-mode/references/${runtime.mapping}`,
   notesHeader: `| Skill | On ${runtime.name} |`,
@@ -41,6 +48,12 @@ export const RUNTIMES = [
       "including its per-skill notes, before following this skill."
     : null,
 }));
+
+export const OBLIGED = [CLAUDE_CODE, ...RUNTIMES];
+
+export const runtimeById = (id) => OBLIGED.find((subject) => subject.id === id);
+
+export const registryFaults = (subjects = OBLIGED) => checkRegistry(subjects);
 
 // poteto-mode's Platform Adaptation sentence points at each mapping in row
 // order, so the order of RUNTIMES is the order a reader meets the runtimes.
@@ -59,34 +72,50 @@ export function platformAdaptation() {
   ].join(" ");
 }
 
-// Codex has no Claude aliases, so its block gives a model per tier.
-// A declaration, so the RUNTIMES rows above can call it at module load.
-function tierExamples(label) {
-  return (block, { raw, fail, unique }) => {
-    for (const tier of Object.keys(raw.tiers)) {
-      if (!Object.hasOwn(block, tier)) fail(`${label} has no example for tier "${tier}"`);
-    }
-    for (const [tier, value] of Object.entries(block)) {
-      if (!Object.hasOwn(raw.tiers, tier)) fail(`${label} names "${tier}", which is not a tier`);
-      unique([value].flat(), `${label} "${tier}"`);
-    }
-  };
+const englishList = (items, conj = "and") =>
+  items.length <= 1 ? (items[0] ?? "") : items.length === 2 ? `${items[0]} ${conj} ${items[1]}` : `${items.slice(0, -1).join(", ")}, ${conj} ${items.at(-1)}`;
+
+// Derived prose sentences stamped into README.md, setup-pstack, and the
+// override sheet so adding a harness cannot leave a runtime list behind.
+export function autoRoutingRuntimesSentence() {
+  const names = OBLIGED.filter((r) => ["hook", "module", "prompt"].includes(r.routing)).map((r) => r.name);
+  return `pstack provides automatic routing on ${englishList(names)}.`;
 }
 
-export function validateCodexMarketplace(text, { expectedName, pathExists }) {
-  const manifest = JSON.parse(text);
-  const plugins = manifest.plugins ?? [];
-  if (plugins.length !== 1) {
-    throw new Error(`.agents/plugins/marketplace.json: expected 1 plugin entry, found ${plugins.length}`);
-  }
-  const [plugin] = plugins;
-  if (plugin.name !== expectedName) {
-    throw new Error(
-      `.agents/plugins/marketplace.json: plugin name "${plugin.name}" != Codex manifest name "${expectedName}"`,
-    );
-  }
-  const path = plugin.source?.path;
-  if (!path || !pathExists(path)) {
-    throw new Error(`.agents/plugins/marketplace.json: source.path "${path}" does not resolve to a directory`);
-  }
+export function sessionHookRuntimesSentence() {
+  const plugins = OBLIGED.filter((r) => r.sessionHookOff.form !== "none").map((r) => r.name);
+  return `The \`session hook\` line applies to the ${englishList(plugins)} plugins.`;
 }
+
+export function envOptOutPhrase(conj = "and") {
+  const always = OBLIGED.filter((r) => r.envOptOut === "always").map((r) => r.name);
+  const forwarded = OBLIGED.filter((r) => r.envOptOut === "if-forwarded").map((r) => r.name);
+  return `on ${englishList(always, conj)}, ${conj} on ${englishList(forwarded, conj)} when the runtime passes the variable to its hooks`;
+}
+
+export function envOptOutSheetSentence() {
+  return `Setting \`PSTACK_SESSION_HOOK=off\` in the environment also keeps the hook off ${envOptOutPhrase()}.`;
+}
+
+// Each fact a row declares unknown instead of guessing, as "<runtime>: <field>: <why>",
+// or "<runtime>: wakeUp: <when>: <why>" for a kind of session.
+export const declaredUnknowns = () =>
+  OBLIGED.flatMap((subject) => [
+    ...(subject.windowsHook?.form === "unknown" ? [`${subject.name}: windowsHook: ${subject.windowsHook.why}`] : []),
+    ...(subject.reflect?.unknown !== undefined ? [`${subject.name}: reflect: ${subject.reflect.unknown}`] : []),
+    ...(subject.wakeUp ?? []).filter((entry) => entry.answer === "unknown").map((entry) => `${subject.name}: wakeUp: ${entry.when}: ${entry.why}`),
+  ]);
+
+// The runtimes that declare `tests` as a file proving what `session hook: off`
+// does, as `cases` or, on Windows, as `windowsCases`.
+export const sessionHookOffIn = (tests) =>
+  OBLIGED.filter(({ sessionHookOff: off }) => off?.cases === tests || off?.windowsCases === tests).map((subject) => subject.name);
+
+// The (runtime, reader) pairs that declare `tests` as the file running
+// sheetCases against them, as `cases` or, on Windows, as `windowsCases`.
+export const sheetReadersIn = (tests) =>
+  OBLIGED.flatMap((subject) =>
+    (Array.isArray(subject.sheetReaders) ? subject.sheetReaders : [])
+      .filter((reader) => reader.cases === tests || reader.windowsCases === tests)
+      .map((reader) => ({ runtime: subject.name, file: reader.file })),
+  );
