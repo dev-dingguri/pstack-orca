@@ -2,6 +2,16 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.17.1 - wait out early idle signals and lost closes for unsupervised Codex workers
+
+A Claude Code session ran unsupervised Codex workers on 2026-12-09 (Orca 1.4.256, Windows). Twice `terminal wait --for tui-idle` returned right after launch while Codex was still starting its MCP servers, and a first `terminal close` answered `tab_not_found` instead of `ok: false`.
+
+- orca-delegate's unsupervised worker writes its result to a draft file in the result's folder and, as its last action, renames the draft to the result path in one step, so a partly written file never marks completion. The result needs no terminator line.
+- The launch passes `--model` and `--effort` only when the caller supplies them, and otherwise reports the model and effort the agent's status line shows.
+- The wait starts in the same turn as the launch and never waits on the result file alone, which never ends when the agent stops without writing it. When the turn ends without the file, the caller reads the terminal once and waits again if the agent still shows work, since the idle signal came early.
+- A close that returns `ok: false` or `tab_not_found` is followed by `terminal list`, and the caller closes again while the terminal exists. It stops when a close returns `ok: true` or the terminal is gone.
+- The section records these observations with their versions.
+
 ## 0.17.0 - merge pstack-claude 0.9.178
 
 This release merges pstack-claude from 0.9.143 to 0.9.178 (`5573a13`). The merge brings in upstream's Cursor sync to `ca782ed` (v0.15.48) with the `reframe` skill, Codex fixes (routing on forked chats, native agent roles, principle leaves kept out of Codex's skill catalog through `agents/openai.yaml`, the `spawn_agent` schema check, checkpoints under `workspace-write`, and wake-up verdicts), `watch-pr` reads over REST in Claude Code cloud sessions, `PSTACK_SESSION_HOOK`, new lessons in `figure-it-out` and `show-me-your-work`, and `reflect`'s transcript index. It also brings upstream's split of `tools/runtimes.mjs` into per-runtime adapters under `tools/harnesses/`.
