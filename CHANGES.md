@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.17.3 - keep native subagents out of the Orca Run inbox
+
+Native subagents share the session's Orca terminal handle. One subagent waiting for its worker consumed another dispatch's completion. Each native subagent now watches its own worker's result file and terminal. For workers without a usable local terminal, it checks the dispatch with `worker-show` and `worker-read`. Workers record open questions in the result instead of pausing for a reply. The Run owner acknowledges messages for dispatches it did not start without forwarding them. The subagent cleans up its own files after collection and release.
+
 ## 0.17.2 - start Codex workers through worker-start again
 
 A Claude Code session started six supervised Codex reviews on 2026-12-12 (Orca 1.4.256, Codex CLI 0.173.0, Windows). The 2026-10-30 `agent_readiness` timeout that made every Codex worker go unsupervised did not recur. Three starts reached `ready`. Three ended `outcome_unknown` with `turn_start_unobserved` and started after one bare Enter. All six sent `worker_done`.

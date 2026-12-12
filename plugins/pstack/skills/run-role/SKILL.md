@@ -23,6 +23,8 @@ Use English by default for briefs, questions, replies, status updates, and resul
 
 ## Steps
 
+Include `You are a native subagent.` in every native brief. A native subagent inherits the session's Orca terminal handle. Only the session owns the Run. As the Run owner, acknowledge `worker_done` and any other message for a dispatch you did not start yourself without relaying it. Leave that dispatch's files to the caller.
+
 ### Carry poteto-mode into the brief
 
 State `Parent poteto-mode: active` or `Parent poteto-mode: inactive` in every native brief and Orca contract. Resolve this from the caller's instructions, not from the provider, model, or presence of an installed skill. Do not rely on conversation inheritance or a session-start hook.
@@ -105,7 +107,7 @@ Wait for the answer before the calling skill synthesizes, judges, or ships anyth
 
 ### 6. Collect
 
-Native results arrive in the call's response. For an Orca worker, match the completion message to the task, read the complete result at its result location, and verify it against the brief as orca-delegate prescribes; a completion summary alone is not a result. For an unsupervised launch, the result file replaces the completion message. Hand the calling skill every result labelled by its entry so verdicts and synthesis notes can name the model and provider.
+Native results arrive in the call's response. For Orca workers, follow [Delivery and results](../orca-delegate/SKILL.md#delivery-and-results) for your role as native subagent or Run owner. For an unsupervised launch, the result file replaces the completion message. Hand the calling skill every result labelled by its entry so verdicts and synthesis notes can name the model and provider.
 
 ## Roles
 

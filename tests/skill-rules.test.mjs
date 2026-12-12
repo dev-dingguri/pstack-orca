@@ -12,6 +12,31 @@ const skillsDir = fileURLToPath(new URL("../plugins/pstack/skills", import.meta.
 
 const rules = [
   {
+    source: "native subagents leave acknowledgment to the Run owner",
+    file: "run-role/SKILL.md",
+    phrase: "Only the session owns the Run. As the Run owner,",
+  },
+  {
+    source: "native subagents cannot answer a supervised worker's questions",
+    file: "orca-delegate/SKILL.md",
+    phrase: "Tell the worker in its contract to skip `ask` and follow [Questions without a reply](#questions-without-a-reply).",
+  },
+  {
+    source: "native subagents need no start report to route messages",
+    file: "run-role/SKILL.md",
+    phrase: "acknowledge `worker_done` and any other message for a dispatch you did not start yourself without relaying it.",
+  },
+  {
+    source: "native subagents clean up their own contracts after release",
+    file: "orca-delegate/references/file-delivery.md",
+    phrase: "As a native subagent, delete your own call directory after collecting the result and confirming release through `worker-show` or a release receipt.",
+  },
+  {
+    source: "native subagents can observe workers without a local terminal",
+    file: "orca-delegate/SKILL.md",
+    phrase: "If the worker has no usable local terminal, watch the file and use `orca orchestration worker-show --dispatch <id>` and `orca orchestration worker-read --dispatch <id>` instead.",
+  },
+  {
     source: "#331 Codex session effort with an explicit model",
     file: "poteto-mode/references/codex-tools.md",
     phrase: "pass the final level as `reasoning_effort`",
@@ -568,6 +593,27 @@ const rules = [
 ];
 
 describe("port-local skill rules", () => {
+  test("native subagents collect Orca results without consuming another dispatch's completion", () => {
+    const role = readFileSync(join(skillsDir, "run-role/SKILL.md"), "utf8");
+    const delegate = readFileSync(join(skillsDir, "orca-delegate/SKILL.md"), "utf8");
+    const ban = "As a native subagent, never run `orca orchestration check` or read the Run inbox.";
+    expect(delegate).toContain(ban);
+    const delivery = readFileSync(join(skillsDir, "orca-delegate/references/file-delivery.md"), "utf8");
+    for (const text of [role, delegate, delivery]) {
+      for (const paragraph of text.split(/\r?\n\r?\n|(?=As the Run owner,)/)) {
+        if (/native subagent/i.test(paragraph) && !paragraph.startsWith("As the Run owner,")) {
+          expect(paragraph.replace(ban, "")).not.toMatch(/orchestration\s+check|\bcheck\s+--wait|\binbox\b/i);
+        }
+      }
+    }
+    expect(delegate).toContain(
+      "Watch the result file and run `orca terminal wait --for tui-idle` on the worker's terminal until the file appears, the turn ends without it, or the terminal closes.",
+    );
+    expect(role).toContain("Include `You are a native subagent.` in every native brief.");
+    expect(role).toContain("For Orca workers, follow [Delivery and results](../orca-delegate/SKILL.md#delivery-and-results)");
+    expect(delegate).not.toContain("Identify your Task and Dispatch in the start report");
+  });
+
   test("every pinned phrase is distinctive enough to pin a rule", () => {
     const phrases = rules.map((r) => r.phrase);
     expect(new Set(phrases).size).toBe(phrases.length);
