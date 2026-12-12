@@ -2,6 +2,14 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.17.2 - start Codex workers through worker-start again
+
+A Claude Code session started six supervised Codex reviews on 2026-12-12 (Orca 1.4.256, Codex CLI 0.173.0, Windows). The 2026-10-30 `agent_readiness` timeout that made every Codex worker go unsupervised did not recur. Three starts reached `ready`. Three ended `outcome_unknown` with `turn_start_unobserved` and started after one bare Enter. All six sent `worker_done`.
+
+- orca-delegate no longer sends every Codex worker down the unsupervised path. Unsupervised launch stays a choice the user makes after a failed start.
+- The submission check also covers an `outcome_unknown` receipt with `turn_start_unobserved`: read once, then at most one bare Enter.
+- The section records the observation, including that `--worktree current` resolved to the coordinator's checkout, so callers pass `--worktree path:<worktree>`.
+
 ## 0.17.1 - wait out early idle signals and lost closes for unsupervised Codex workers
 
 A Claude Code session ran unsupervised Codex workers on 2026-12-09 (Orca 1.4.256, Windows). Twice `terminal wait --for tui-idle` returned right after launch while Codex was still starting its MCP servers, and a first `terminal close` answered `tab_not_found` instead of `ok: false`.
