@@ -2,6 +2,14 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.17.4 - start a native subagent's Orca workers unsupervised
+
+A native subagent shares the session's terminal, so Orca delivered each supervised worker's `worker_done` to the session, which woke the user's conversation for mail the session had nothing to do with (observed six times in one ALPDF5 session on 2026-12-14, Orca 1.4.256). The subagent already collected the result from the worker's result file.
+
+- orca-delegate: a native subagent starts every Orca worker through Unsupervised launch instead of `worker-start`, and collects it by the result file and the terminal's idle state. A session that owns the Run still starts supervised workers as before.
+- run-role step 3 routes a native subagent's Orca entries down the same path.
+- file-delivery: a native subagent deletes its call directory after collecting the result and closing the worker's terminal, since an unsupervised launch gives no release receipt.
+
 ## 0.17.3 - keep native subagents out of the Orca Run inbox
 
 Native subagents share the session's Orca terminal handle. One subagent waiting for its worker consumed another dispatch's completion. Each native subagent now watches its own worker's result file and terminal. For workers without a usable local terminal, it checks the dispatch with `worker-show` and `worker-read`. Workers record open questions in the result instead of pausing for a reply. The Run owner acknowledges messages for dispatches it did not start without forwarding them. The subagent cleans up its own files after collection and release.

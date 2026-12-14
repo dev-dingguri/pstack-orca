@@ -27,9 +27,19 @@ const rules = [
     phrase: "acknowledge `worker_done` and any other message for a dispatch you did not start yourself without relaying it.",
   },
   {
-    source: "native subagents clean up their own contracts after release",
+    source: "native subagents clean up their own contracts after closing the worker",
     file: "orca-delegate/references/file-delivery.md",
-    phrase: "As a native subagent, delete your own call directory after collecting the result and confirming release through `worker-show` or a release receipt.",
+    phrase: "As a native subagent, delete your own call directory after collecting the result and closing the worker's terminal, since its unsupervised launch gives no release receipt.",
+  },
+  {
+    source: "native subagents start Orca workers unsupervised so the session gets no completion mail",
+    file: "orca-delegate/SKILL.md",
+    phrase: "Start every Orca worker through [Unsupervised launch](#unsupervised-launch), not `worker-start`.",
+  },
+  {
+    source: "run-role sends a native subagent's Orca entries down the unsupervised path",
+    file: "run-role/SKILL.md",
+    phrase: "A native subagent runs every Orca entry through orca-delegate's [Unsupervised launch]",
   },
   {
     source: "native subagents can observe workers without a local terminal",
