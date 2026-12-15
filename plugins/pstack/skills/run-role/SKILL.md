@@ -19,22 +19,20 @@ The calling skill hands over a list of dispatches. Each dispatch is one agent to
 - Whether the caller is following poteto-mode for this task. Reading the skill to discuss or edit it does not activate it.
 - The reasoning effort the caller chose for the job, if any, as poteto-mode's Match the model to the job rule sets it.
 
-Use English by default for briefs, questions, replies, status updates, and results exchanged between agents, for both native and Orca dispatches. State this language rule in each brief. Use another language when explicitly requested or needed for the task, and preserve quoted source text. Keep user-facing deliverables in the user's requested language; a Korean user conversation alone does not change the language of internal coordination.
-
 ## Steps
 
 Include `You are a native subagent.` in every native brief. A native subagent inherits the session's Orca terminal handle. Only the session owns the Run. As the Run owner, acknowledge `worker_done` and any other message for a dispatch you did not start yourself without relaying it. Leave that dispatch's files to the caller.
 
 ### Carry poteto-mode into the brief
 
-State `Parent poteto-mode: active` or `Parent poteto-mode: inactive` in every native brief and Orca contract. Resolve this from the caller's instructions, not from the provider, model, or presence of an installed skill. Do not rely on conversation inheritance or a session-start hook.
+State `Parent poteto-mode: active` or `Parent poteto-mode: inactive` in every Orca contract. Native subagents get the mode the way the calling skill already briefs them. Resolve this from the caller's instructions, not from the provider, model, or presence of an installed skill. Do not rely on conversation inheritance or a session-start hook.
 
 When active, include instructions appropriate to the assigned work:
 
 - Implementation and modification workers: read the [poteto-mode skill](../poteto-mode/SKILL.md) in full before working and follow it within the assigned scope.
 - Reviewers, investigators, explorers, judges, and designers: follow the assigned role's skill and prompt. The parent's active mode does not require the full poteto-mode playbook or additional delegation for this role.
 
-Use the assigned work to choose these instructions, not `consult` or `execute` alone. Include a skill path the worker can read, resolving its installed copy or transferring required skill files through orca-delegate's file-delivery procedure. Preserve the assigned authority, output requirements, and delegation limits. Workers that follow poteto-mode carry this policy into their own dispatches.
+Use the assigned work to choose these instructions, not `consult` or `execute` alone. Include a skill path the worker can read, resolving its installed copy or transferring required skill files through orca-delegate's file-delivery procedure. Preserve the assigned authority, output requirements, and delegation limits, including orca-delegate's [nesting limit](../orca-delegate/SKILL.md#caller-and-worker).
 
 When inactive, do not add a poteto-mode activation instruction. This records the parent's state without disabling instructions that independently apply to the worker.
 
@@ -70,10 +68,10 @@ For a same-provider dispatch, use the native path below even inside an Orca-mana
 
 An explicit request for a terminal agent, supervised Orca worker, or full ownership handoff overrides the same-provider default. Follow orca-delegate for supervised workers and orca-cli for full handoffs. Mere mention of Orca, another worktree, or subagents is not that override.
 
-- Provider equals the host: native. On Claude Code, one `Agent` call with `run_in_background: true`, `model` set to the entry's family name, `effort` set to the resolved effort, and the `subagent_type` the calling skill prescribes. On Codex, one `spawn_agent` with the entry's model. Pass `model` and `reasoning_effort` only when the exposed `spawn_agent` schema has each field, as the [Codex mapping](../poteto-mode/references/codex-tools.md) says, and report a missing field instead of claiming that setting.
+- Provider equals the host: native. On Claude Code, one `Agent` call with `run_in_background: true` (`false` in a headless session, as step 6 says), `model` set to the entry's family name, `effort` set to the resolved effort, and the `subagent_type` the calling skill prescribes. On Codex, one `spawn_agent` with the entry's model. Pass `model` and `reasoning_effort` only when the exposed `spawn_agent` schema has each field, as the [Codex mapping](../poteto-mode/references/codex-tools.md) says, and report a missing field instead of claiming that setting.
 
 The `Agent` tool's `model` accepts only a family name and rejects a full model ID. The family name selects that family's current model. The `Agent` tool has no `readonly` parameter; drop a prescribed `readonly` and state step 3's `consult` limit in the brief instead.
-- Provider differs from the host: an Orca worker. Read the bundled [orca-delegate skill](../orca-delegate/SKILL.md) and its [file delivery reference](../orca-delegate/references/file-delivery.md), then follow them with the provider from the entry, the model as the user-selected model, the mode from the [Roles](#roles) table, and the work location and result location from step 3. The contract carries the brief. A native subagent runs every Orca entry through orca-delegate's [Unsupervised launch](../orca-delegate/SKILL.md#unsupervised-launch), so the session gets no completion mail for it. A Codex entry also runs that way while that section lists a known Codex start failure.
+- Provider differs from the host: an Orca worker. Under orca-delegate's [nesting limit](../orca-delegate/SKILL.md#caller-and-worker), carried in a contract or a native brief, record the dispatch as skipped in the result instead of launching it. Otherwise read the bundled [orca-delegate skill](../orca-delegate/SKILL.md) and its [file delivery reference](../orca-delegate/references/file-delivery.md), then follow them with the provider from the entry, the model as the user-selected model, the mode from the [Roles](#roles) table, and the work location and result location from step 3. The contract carries the brief. A native subagent runs every Orca entry through orca-delegate's [Unsupervised launch](../orca-delegate/SKILL.md#unsupervised-launch), so the session gets no completion mail for it. A Codex entry also runs that way while that section lists a known Codex start failure.
 
 Pass the resolved effort through the native tool's effort parameter (`effort` on Claude Code's `Agent`, `reasoning_effort` on Codex's `spawn_agent`) or Orca's `--effort` together with `--model`. On Codex, use a fresh task with `fork_turns: "none"` when selecting model or effort explicitly, and provide the brief and required file paths. Do not invent native tool parameters or treat prompt wording as an effort setting. If the native tool cannot set effort, disclose that it inherits the runtime setting; do not switch transports solely to force it. For Orca, verify requested model and effort against the launch receipt. Report unsupported or unconfirmed settings without claiming they took effect; a rejected launch follows step 5.
 
@@ -94,6 +92,8 @@ Prepare every Orca dispatch first: reserve its call directory, write its contrac
 
 ### 5. An Orca start that fails
 
+In a headless Claude Code session, do not ask: step 6 drops the dispatch.
+
 The other dispatches keep running; do not stop them. For the failed one, do not retry silently and do not fall back. Report the attempted command and the error, then ask the user to choose one of:
 
 - Retry the start.
@@ -106,6 +106,8 @@ When the error matches a known start failure in that section, say so and leave t
 Wait for the answer before the calling skill synthesizes, judges, or ships anything that depends on that dispatch.
 
 ### 6. Collect
+
+In a headless Claude Code session, an ended turn emits a result that the caller may read as final. Claude Code sets `CLAUDE_CODE_ENTRYPOINT` to `sdk-cli` for `claude -p` and to another `sdk-` value under the Agent SDK, so check that variable with a shell command before you launch. In such a session, launch native calls with `run_in_background: false`, side by side in one message, so they still run at the same time. Stay in the turn until every Orca dispatch settles too, waiting in short foreground waits with the orchestration guide's blocking `check` wait, or for an unsupervised launch the wait orca-delegate prescribes. Nobody can answer step 5 there, so a failed start counts as dropped: report the attempted command and the error, and note the dropout so the calling skill does not treat the role as having run. If no blocking wait is available, report the pending dispatches and withhold every conclusion that depends on them.
 
 Native results arrive in the call's response. For Orca workers, follow [Delivery and results](../orca-delegate/SKILL.md#delivery-and-results) for your role as native subagent or Run owner. For an unsupervised launch, the result file replaces the completion message. Hand the calling skill every result labelled by its entry so verdicts and synthesis notes can name the model and provider.
 

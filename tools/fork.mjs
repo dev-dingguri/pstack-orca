@@ -166,7 +166,7 @@ export function overrideSheetBlock(models, envOptOutSentence) {
     "An entry may carry a reasoning effort after a space, as in `opus@claude @xhigh` (levels: " + models.efforts.join(", ") + "); " +
     "the role's subagent then runs at that level, each entry of a panel list on its own. " +
     "`default effort` sets the level for a value without one; `session` uses the runtime's platform mapping to start from the parent session's effort. On Codex this requires active-turn metadata or an explicit effort choice. " +
-    "`session hook: off` stops the Claude Code or Codex SessionStart hook from injecting the poteto-mode mandate; " +
+    "`session hook: off` stops the supported runtime's pstack routing hook from injecting the poteto-mode mandate; " +
     "any other value, or no line, leaves it on. " +
     envOptOutSentence + "\n\n" +
     rows +
@@ -196,7 +196,9 @@ export function codexModelNamesSection(models) {
       `A pool (${poolRoles(models).map((r) => code(r.role)).join(", ")}) shares the panel defaults but is a candidate list: ` +
       "its skill selects one entry whose provider differs from the target it names, and the list length sets no count. " +
       "If Orca is not installed, the Claude entries cannot start; " +
-      "run-role reports each failed start and asks how to replace that entry.\n",
+      "run-role reports each failed start and asks how to replace that entry. " +
+      "When the user picks run-role's native option, and only one model family is reachable or `spawn_agent` exposes no `model` field, vary reasoning effort " +
+      "where the schema has `reasoning_effort`, and note in the verdict that diversity was reduced.\n",
     "`/setup-pstack` writes the configured model list. On Codex, write single-model roles as Codex entries.",
   ].join("\n");
 }

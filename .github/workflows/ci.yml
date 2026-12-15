@@ -263,8 +263,8 @@ jobs:
       - name: Run the prepare_contract tests
         run: python3 -m unittest -v test_prepare_contract
 
-  esm-syntax:
-    name: JS static checks
+  statechart-types:
+    name: Statechart & JS static checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -275,6 +275,22 @@ jobs:
         with:
           node-version: "24.22.3"
           package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - name: Install locked dependencies for typecheck
+        run: |
+          bun install --frozen-lockfile --cwd plugins/pstack/skills/poteto-mode/scripts
+          bun install --frozen-lockfile --cwd plugins/pstack/skills/statechart/scripts
+      # Node runs statechart's TypeScript sources via type stripping, which
+      # skips typechecking. Run strict tsc (with erasableSyntaxOnly and
+      # verbatimModuleSyntax from statechart/scripts/tsconfig.json) using the
+      # locked compiler and @types/node in poteto-mode/scripts.
+      - name: Typecheck statechart scripts
+        run: |
+          plugins/pstack/skills/poteto-mode/scripts/node_modules/.bin/tsc \
+            --project plugins/pstack/skills/statechart/scripts/tsconfig.json --noEmit \
+            --typeRoots plugins/pstack/skills/poteto-mode/scripts/node_modules/@types
       - name: Check Node ESM syntax on tools and runtime entry points
         run: |
           git ls-files -z -- \
@@ -561,7 +577,8 @@ jobs:
             --offline --no-progress --include-fragments \
             --exclude-path node_modules --exclude-path .git '**/*.md'
 
-  # macOS differs from ubuntu where the audit, hooks, and awk scripts look: BSD awk/sed/du/readlink, case-insensitive APFS, and /var temp links.
+  # macOS differs from ubuntu where the audit, hooks, and awk scripts look: BSD
+  # awk/sed/du/readlink, case-insensitive APFS, and /var temp links.
   macos-worktree-audit:
     name: macOS worktree audit
     runs-on: macos-26

@@ -63,7 +63,7 @@ Skills name defaults as `model@provider` entries (a single-role default for code
 
 - Single-model roles: the Codex single-role default `gpt-6.2-sol@codex`.
 - Roles that default to the strongest Claude model (`strongest judgment`): `gpt-6.2-astra@codex`.
-- Mixed-provider panels (`arena`, `interrogate`): the adversarial signal comes from model diversity, so keep entries from both providers. The default panel is `opus@claude`, `gpt-6.2-astra@codex`, one agent per entry. A pool (`arena cross-judge pool`, `trail reviewer pool`) shares the panel defaults but is a candidate list: its skill selects one entry whose provider differs from the target it names, and the list length sets no count. If Orca is not installed, the Claude entries cannot start; run-role reports each failed start and asks how to replace that entry.
+- Mixed-provider panels (`arena`, `interrogate`): the adversarial signal comes from model diversity, so keep entries from both providers. The default panel is `opus@claude`, `gpt-6.2-astra@codex`, one agent per entry. A pool (`arena cross-judge pool`, `trail reviewer pool`) shares the panel defaults but is a candidate list: its skill selects one entry whose provider differs from the target it names, and the list length sets no count. If Orca is not installed, the Claude entries cannot start; run-role reports each failed start and asks how to replace that entry. When the user picks run-role's native option, and only one model family is reachable or `spawn_agent` exposes no `model` field, vary reasoning effort where the schema has `reasoning_effort`, and note in the verdict that diversity was reduced.
 
 `/setup-pstack` writes the configured model list. On Codex, write single-model roles as Codex entries.
 

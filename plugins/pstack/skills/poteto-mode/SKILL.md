@@ -88,7 +88,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 ## Subagents
 
-Carry the active mode into native briefs and cross-provider contracts through [run-role's propagation policy](../run-role/SKILL.md#carry-poteto-mode-into-the-brief). Implementation workers follow this skill in full. Dedicated review and investigation roles keep their own workflow.
+Carry the active mode into cross-provider contracts through [run-role's propagation policy](../run-role/SKILL.md#carry-poteto-mode-into-the-brief).
 
 **Use `subagent_type: "pstack:poteto-agent"` for any subagent you spawn directly inside a playbook step.** Plugin agents register under the plugin namespace. The bare name `poteto-agent` errors. The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it.
 
