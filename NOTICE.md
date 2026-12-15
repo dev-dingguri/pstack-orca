@@ -26,7 +26,8 @@ This plugin is a fork of an MIT-licensed port of MIT-licensed work. The port's m
 | `plugins/pstack/skills/create-formal-verification-skill/`, `plugins/pstack/skills/maintain-formal-verification-skill/` (v0.15.26 and post-v0.15.27 additions) | [cursor/plugins/pstack @ 7b353f7](https://github.com/cursor/plugins/tree/7b353f7/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 | `plugins/pstack/skills/statechart/`, `plugins/pstack/skills/ketchup-video/` (v0.15.31 and v0.15.32 additions) | [cursor/plugins/pstack @ e73df47](https://github.com/cursor/plugins/tree/e73df47/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 | `plugins/pstack/skills/reframe/` (v0.15.48 addition) | [cursor/plugins/pstack @ ca782ed](https://github.com/cursor/plugins/tree/ca782ed/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
-| The Claude Code and Codex port: manifests, hooks, `babysit`, `codex-tools.md`, `tools/`, `tests/`, and the port edits recorded in CHANGES.md up to 0.9.178 | [michael-denyer/pstack-claude @ 5573a13](https://github.com/michael-denyer/pstack-claude/tree/5573a13) | (c) 2026 Michael Denyer | MIT | [LICENSE](LICENSE) |
+| `plugins/pstack/skills/no-prose/` (v0.15.51 addition) | [cursor/plugins/pstack @ b87eb86](https://github.com/cursor/plugins/tree/b87eb86/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
+| The Claude Code and Codex port: manifests, hooks, `babysit`, `codex-tools.md`, `tools/`, `tests/`, and the port edits recorded in CHANGES.md up to 0.9.188 | [michael-denyer/pstack-claude @ 843f044](https://github.com/michael-denyer/pstack-claude/tree/843f044) | (c) 2026 Michael Denyer | MIT | [LICENSE](LICENSE) |
 
 ## What changed in the fork
 

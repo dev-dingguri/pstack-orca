@@ -13,7 +13,6 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 test.each([
   ["validate-skills.mjs", 2],
   ["sync.mjs", 2],
-  ["release.mjs", 1],
 ])("%s runs when its path crosses a symlink", (tool, usageExit) => {
   const dir = mkdtempSync(join(tmpdir(), "pstack-linked-repo-"));
   try {

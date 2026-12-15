@@ -10,7 +10,7 @@ Availability is decided only by a real worker start. When a start fails, the oth
 
 ## Slash commands
 
-The package includes 70 skill directories: 46 public skills and 24 `principle-*` references. Claude Code uses `/pstack:<name>`. In Codex, mention a skill with `$<name>`, such as `$poteto-mode`, or pick one from `/skills`.
+The package includes 71 skill directories: 47 public skills and 24 `principle-*` references. Claude Code uses `/pstack:<name>`. In Codex, mention a skill with `$<name>`, such as `$poteto-mode`, or pick one from `/skills`.
 
 Find each skill's instructions in the [skills tree](../plugins/pstack/skills/).
 
@@ -46,12 +46,13 @@ Find each skill's instructions in the [skills tree](../plugins/pstack/skills/).
 | `/run-role` | dispatch one role to its configured entries, native or Orca worker |
 | `/orca-delegate` | delegate a task to another coding agent through Orca and verify the result |
 | `/unslop` | clean up writing by removing AI tells |
+| `/no-prose` | audit agent instructions, turn enforceable rules into checks, and test which remaining instructions help |
 | `/no-comments` | strip comments before review, fix the accepted findings, encode claimed constraints |
 | `/create-verification-skill` | generate a project-local verification skill and feature map |
 | `/maintain-verification-skill` | re-sync a drifted verification skill and its feature map |
 | `/create-formal-verification-skill` | generate a project-local skill that formally verifies one high-risk property |
 | `/maintain-formal-verification-skill` | re-sync a formal verification after the code it covers changed |
-| `/statechart` | check a TLA+ model and draw it as a Mermaid statechart, with the shortest path to each state that breaks a rule |
+| `/statechart` | draw a TLA+ model and its shortest bug paths, or chart a Lean 4 theorem and identify proof gaps and custom axioms |
 | `/deslop` | deslop a diff before commit |
 | `/babysit` | monitor an open PR, fix CI/comments, keep it merge-ready |
 | `/thermo-nuclear-review` | audit a branch's changes for bugs, breakage, security issues, devex regressions, and feature-gate leaks |
@@ -89,6 +90,16 @@ Smaller tasks proceed directly. The full skill loads when invoked, and explicit 
 To disable routing on runtimes that support the session hook setting, run `setup-pstack` and turn it off, or write `session hook: off` in the runtime's sheet at the path in [setup-pstack's runtime table](../plugins/pstack/skills/setup-pstack/references/runtimes.md). In Claude Code, use `/pstack:setup-pstack`. On Claude Code, a project's committed `.claude/pstack-models.md` replaces the user's sheet in that project, so `session hook: off` there turns routing off for that project alone. A Claude Code cloud session starts with an empty home, so the user's sheet does not reach it. Set the environment variable `PSTACK_SESSION_HOOK=off` in the cloud environment instead. The session hook checks that variable before the sheet on Claude Code, and on Codex when the runtime passes the variable to its hooks. Without the setting, routing stays on.
 
 Skills-only installs and other runtimes do not include the hook. Request `poteto-mode` explicitly, or add a standing instruction to the runtime's instruction file.
+
+### Orca seats on Claude Code
+
+If you run Claude Code in [Orca](https://github.com/stablyai/orca), enable orchestration under Settings → Experimental and add `orca seats: antigravity` to the Claude Code sheet. For several seats, separate the agent IDs with commas, as in `orca seats: codex, antigravity`. Each agent uses its configured model. To override it, append a model ID that Orca offers for that agent on your machine, then optionally an effort.
+
+In an Orca terminal or chat panel (`ORCA_TERMINAL_HANDLE` or `ORCA_STRUCTURED_SESSION` is set), the SessionStart hook names the sheet it read for every role and points to the [Orca seats reference](../plugins/pstack/skills/poteto-mode/references/orca-seats.md). A project's `.claude/pstack-models.md` replaces the personal sheet even if `CLAUDE.md` imports it. Committing that line starts seats on the sign-ins of everyone who runs a panel in that project in Orca. `setup-pstack` rewrites the whole sheet, so add the line again after you rerun it.
+
+`arena` and `interrogate` start one Orca worker per seat, each in its own workspace, alongside the Claude subagents from `arena runners` or `interrogate reviewers`. In `claude -p`, the hook says so and the reference tells Claude to wait in the foreground, so the run's first `result` holds the verdict. If the turn ends with seats pending, resume the same session to collect their reports. The verdict lists any workspaces kept for rerunning findings or left behind when cleanup couldn't finish.
+
+Every other agent stays a Claude subagent. Outside Orca, on other runtimes, and with the session hook off, the line has no effect. Pi has its own `pi agent host: orca` line, described under [Agent hosts](#agent-hosts).
 
 ### Shared skills installation
 
@@ -197,7 +208,7 @@ CI also checks shell scripts, workflows, Markdown, relative links, and the bundl
 
 ### Fork scope and attribution
 
-This repository forks pstack-claude and merges it through git; see [syncing](../CONTRIBUTING.md#syncing-from-pstack-claude). pstack-claude's skill tree is synced against upstream `ca782ed` (v0.15.48), and its thermos skills and agents against `118e73b` (thermos 1.0.0).
+This repository forks pstack-claude and merges it through git; see [syncing](../CONTRIBUTING.md#syncing-from-pstack-claude). pstack-claude's skill tree is synced against upstream `b87eb86` (v0.15.51), and its thermos skills and agents against `118e73b` (thermos 1.0.0).
 
 The fork adds `run-role`, bundles `orca-delegate`, extends `models.json` with providers and modes, and routes the role dispatches through `run-role`. pstack-claude ports Lauren Tan's pstack from Cursor to Claude Code and shares the skills with other runtimes. It includes six cursor-team-kit skills, the three thermos skills with their two review subagents, and an independently authored `babysit` skill. The port supplies Claude Code plugin registration and routing, Codex manifests, and the Codex tool mapping. This fork ships Claude Code and Codex only and drops pstack-claude's other runtime builds.
 

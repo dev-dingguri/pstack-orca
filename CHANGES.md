@@ -2,6 +2,18 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.18.0 - merge pstack-claude 0.9.188
+
+This release merges pstack-claude from 0.9.178 to 0.9.188 (`843f044`). The merge brings in upstream's Cursor sync to `b87eb86` (v0.15.51) with the `no-prose` skill, Lean proof charts in `statechart`, Codex goals for unattended work and the Codex wake-up rule up front, `show-me-your-work` keeping decision logs out of `git status`, `watch-pr` and worktree-audit fixes, and the Orca seats reference for Claude Code panels.
+
+- The fork keeps shipping Claude Code and Codex only. It deletes the Freehand build that upstream added, along with the OpenCode, OMP, and Pi files and tests that upstream changed, and removes their preamble lines from `no-prose`. `tools/check-tla.mjs`, its test, and the `tla-scheduler` CI job are left out, because they check the Pi scheduler model, which the fork does not ship.
+- CI drops the Pi, installer, and Node 20 installer jobs and the Pi install step. The upstream statechart typecheck job is reduced to its ESM syntax check, because its `@types/node` came from the Pi test copy in `plugins/`. `tests/test-discovery.test.mjs` checks that `tests/*.test.mjs` finds every file under `tests/`, since there is no `tests/pi/` split.
+- `.github/CODEOWNERS` is left out, since it names upstream's maintainer for upstream's installer and release paths.
+- The Orca seats pointer in `hooks/session-start.sh` reads the runtime from `$1`, since the fork's hook has no `runtime` variable.
+- `NOTICE.md` records the `no-prose` addition and the new pstack-claude pin, and `docs/reference.md` names the new skill count and Cursor pin.
+
+**Verified.** On Windows 11, `bun tools/generate.mjs --check` passes. A full `bun test tests/` on the pre-merge 0.17.4 tree ended 1367 pass, 27 skip, 142 fail. On the merged tree, before the last two fixes, it ended 1369 pass, 28 skip, 166 fail. Each failure only the merged run had was either fixed (an undefined `noStore` in `mapping-coverage` that also failed both discovery tests) or fails the same way on 0.17.4 when its file runs alone: the `log.sh` cells, the worktree-audit fixtures, and the `shipping-git` lease test, which also time out more under load. The rest are the known Windows failures: backslash paths, symlinks refused with EPERM, and UTF-16 sheets without `iconv`. shellcheck, actionlint, and Linux CI did not run.
+
 ## 0.17.4 - start a native subagent's Orca workers unsupervised
 
 A native subagent shares the session's terminal, so Orca delivered each supervised worker's `worker_done` to the session, which woke the user's conversation for mail the session had nothing to do with (observed six times in one ALPDF5 session on 2026-12-14, Orca 1.4.256). The subagent already collected the result from the worker's result file.

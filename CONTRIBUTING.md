@@ -9,7 +9,7 @@ git fetch upstream
 git merge upstream/main
 ```
 
-`upstream` is `https://github.com/michael-denyer/pstack-claude.git`. Resolve conflicts in favour of upstream except in the fork-owned files above; `tests/skill-rules.test.mjs` pins the fork's dispatch sentences so a merge that drops one fails. This fork ships only the Claude Code and Codex builds and drops pstack-claude's other runtime builds (Pi, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, Kimi Code CLI, Grok Build, OpenCode 2, Vibe, and DeepSeek Harness), whose sheet readers reject `model@provider` entries, so a merge keeps their files deleted: resolve each modify/delete conflict on them by keeping the deletion, delete their files when upstream adds new ones, keep only the `claude`, `codex`, `shared`, and `obligations` adapters under `tools/harnesses/`, and keep only the Codex row in `tools/runtimes.mjs`. A merge also keeps two upstream tools out. The `open-pstack` installer (`installer/` and its npm release workflow) installs pstack-claude rather than this fork. Changelog fragments (`changes/`, `tools/release.mjs`, and its CI check) would fail this repository's releases, which edit `VERSION` and `CHANGES.md` directly as [Releasing](#releasing) describes. Then run the generator and the tests. The Cursor sync tool below still works and is how pstack-claude advances its own pin; run it here only when pstack-claude lags behind Cursor and you want to carry a change ahead of it.
+`upstream` is `https://github.com/michael-denyer/pstack-claude.git`. Resolve conflicts in favour of upstream except in the fork-owned files above; `tests/skill-rules.test.mjs` pins the fork's dispatch sentences so a merge that drops one fails. This fork ships only the Claude Code and Codex builds and drops pstack-claude's other runtime builds (Pi, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, Kimi Code CLI, Grok Build, OpenCode 2, Vibe, DeepSeek Harness, and Freehand), whose sheet readers reject `model@provider` entries, so a merge keeps their files deleted: resolve each modify/delete conflict on them by keeping the deletion, delete their files when upstream adds new ones, keep only the `claude`, `codex`, `shared`, and `obligations` adapters under `tools/harnesses/`, and keep only the Codex row in `tools/runtimes.mjs`. It also keeps out `tools/check-tla.mjs`, its test, and the `tla-scheduler` CI job, which check the Pi scheduler model, and `.github/CODEOWNERS`, which names upstream's maintainer. A merge also keeps two upstream tools out. The `open-pstack` installer (`installer/` and its npm release workflow) installs pstack-claude rather than this fork. Changelog fragments (`changes/`, `tools/release.mjs`, and its CI check) would fail this repository's releases, which edit `VERSION` and `CHANGES.md` directly as [Releasing](#releasing) describes. Then run the generator and the tests. The Cursor sync tool below still works and is how pstack-claude advances its own pin; run it here only when pstack-claude lags behind Cursor and you want to carry a change ahead of it.
 
 [CONTEXT.md](CONTEXT.md) is the glossary for the terms below.
 
@@ -56,7 +56,7 @@ The root `package.json` declares `typebox` as a peer dependency, because the gen
 
 The generator writes `VERSION` into the three plugin manifests and stamps model defaults from `plugins/pstack/models.json`. It writes the runtime sentence in the Platform Adaptation section of `skills/poteto-mode/SKILL.md` from `RUNTIMES` in `tools/runtimes.mjs`. It also owns the lines under the first heading of some files: the Codex preamble on each skill with a row in the Per-skill notes table of `skills/poteto-mode/references/codex-tools.md`, and the driver-skill line on the playbooks in `DRIVER_PLAYBOOKS`. Either line anywhere else fails the generator, so a skill gets the preamble by gaining a notes row. It validates each skill's `name` and `description`, and checks that the [slash-command table](docs/reference.md#slash-commands) has one row for each public skill.
 
-It also copies the four files in `PORTABLE_ASSETS` into the skills-only installation and removes stale generated files. It writes `agents/openai.yaml` into every `principle-*` leaf, which keeps the leaf out of Codex's implicit skill catalog, since Codex ignores `user-invocable`. `NOTICE-skills.md` supplies the notice included with those skills.
+It also copies the files in `PORTABLE_ASSETS` into the skills-only installation and removes stale generated files. It writes `agents/openai.yaml` into every `principle-*` leaf, which keeps the leaf out of Codex's implicit skill catalog, since Codex ignores `user-invocable`. `NOTICE-skills.md` supplies the notice included with those skills.
 
 Each row of `RUNTIMES`, and `CLAUDE_CODE` beside them, also declares five obligations, and the generator fails when a row leaves one out or declares what the tree does not carry:
 
@@ -122,10 +122,10 @@ bun watch-pr/replay/record.ts
 If you touched a workflow, audit it before pushing:
 
 ```shell
-uvx zizmor@1.29.0 --persona pedantic --min-severity low --collect all -- .
+uvx zizmor@1.33.1 --persona pedantic --min-severity low --collect default -- .
 ```
 
-`--collect all` matches what CI scans. Pointing zizmor at `.github/workflows/` alone skips `dependabot.yml`, so the local run comes back clean on findings CI will fail on.
+`--collect default` matches what CI scans. Pointing zizmor at `.github/workflows/` alone skips `dependabot.yml`, so the local run comes back clean on findings CI will fail on.
 
 ## Things that will fail CI
 
