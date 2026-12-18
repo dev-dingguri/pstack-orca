@@ -12,6 +12,16 @@ const skillsDir = fileURLToPath(new URL("../plugins/pstack/skills", import.meta.
 
 const rules = [
   {
+    source: "supervised Codex launches verify submission",
+    file: "orca-delegate/SKILL.md",
+    phrase: "python -B <skill-directory>/scripts/submit_codex.py <orca-executable> <dispatch-id> <terminal-handle> <call-directory>",
+  },
+  {
+    source: "run-role checks Codex submission before reporting success",
+    file: "run-role/SKILL.md",
+    phrase: "For supervised Codex launches, run the [submission check](../orca-delegate/SKILL.md#submission-check) before reporting success.",
+  },
+  {
     source: "native subagents leave acknowledgment to the Run owner",
     file: "run-role/SKILL.md",
     phrase: "Only the session owns the Run. As the Run owner,",
