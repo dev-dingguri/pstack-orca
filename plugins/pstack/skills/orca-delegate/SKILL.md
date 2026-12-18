@@ -39,9 +39,17 @@ Report the start outcome to the user in one line as soon as it is known, whether
 
 ## Submission check
 
-A launch receipt that stops at `input_accepted`, or ends `outcome_unknown` with `turn_start_unobserved`, proves input acceptance, not submission. Right after launch, read that exact worker once with `worker-read`. `unverifiable` liveness looks the same for a slow worker and for one that never started; the read tells them apart.
+Check the receipt immediately after `worker-start`, even on a nonzero exit. A `ready` receipt needs no input. Check submission for `input_accepted` or `outcome_unknown` with `turn_start_unobserved`. Never resend the prompt or send a second Enter. For a failed or revoked Dispatch, a remote worker, or a worker without a confirmed local terminal, follow the built-in recovery guide by Dispatch ID without terminal input.
 
-If the read shows an agent turn started, send nothing. Otherwise, for a confirmed local terminal worker, send one bare Enter to that exact terminal using the selected executable's `terminal send --terminal <handle> --text "" --enter`. Do not require a specific composer state such as a pasted-content placeholder; a bare Enter on an empty composer submits nothing. Do not read again before the Enter. After it, continue under the built-in guide. Each launch gets one read and at most one Enter: never resend the prompt text and never send a second Enter. Skip the Enter when the launch receipt or official state already shows the Dispatch failed or its capability revoked, because a worker submitted that way cannot deliver lifecycle messages; recover through the built-in guide instead. For remote workers, route inspection and recovery by Dispatch ID through the built-in guide; never substitute a remote terminal handle or local terminal input. Workers without a confirmed local terminal also follow the built-in recovery guide.
+For a supervised local Codex terminal, run [submit_codex.py](scripts/submit_codex.py) in the same shell step as the launch. Pass the selected executable, the receipt's exact IDs, and the original contract directory.
+
+```sh
+python -B <skill-directory>/scripts/submit_codex.py <orca-executable> <dispatch-id> <terminal-handle> <call-directory>
+```
+
+The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. Keep its `codex-enter.claim` file with the contract through recovery. If the helper fails or cannot run, report the start failure with both IDs. Inspect the Dispatch before recovery. Never follow the helper with a manual Enter.
+
+For other local terminal agents, read the exact worker once with `worker-read`. If no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`. Continue under the built-in guide.
 
 Codex supervised start, observed 2026-12-12 with Orca 1.4.256 and Codex CLI 0.173.0 on Windows over six `worker-start --agent codex` launches. Three reached `ready`. Three ended `outcome_unknown` with `turn_start_unobserved`; the read showed the prompt still in the composer, and the submission check's one Enter started the turn. All six finished with `worker_done`. `--worktree current` resolved to the coordinator's checkout instead of the caller's worktree twice, so pass `--worktree path:<worktree>`. The `agent_readiness` timeout seen on 2026-10-30 with Orca 1.4.243 and Codex CLI 0.160.0 did not recur.
 

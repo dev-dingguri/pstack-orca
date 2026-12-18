@@ -88,7 +88,7 @@ While any Orca worker, `consult` included, runs in the current worktree, leave t
 
 ### 4. Prepare and launch
 
-Prepare every Orca dispatch first: reserve its call directory, write its contract, and read the contract back. Then launch the whole role in one message: every native call and every Orca start side by side. For each Orca dispatch, run orca-delegate's submission check, or the terminal read its unsupervised launch prescribes, and report one line as soon as the start outcome is known: the provider, launch path, and worker or task identifier on success; the attempted command and the error on failure.
+Prepare every Orca dispatch first: reserve its call directory, write its contract, and read the contract back. Then launch the whole role in one message: every native call and every Orca start side by side. For supervised Codex launches, run the [submission check](../orca-delegate/SKILL.md#submission-check) before reporting success. Treat a failed check as a failed start under step 5. For other Orca launches, follow orca-delegate's submission check or its unsupervised terminal read. Report one line as soon as the start outcome is known: the provider, launch path, and worker or task identifier on success; the attempted command and the error on failure.
 
 ### 5. An Orca start that fails
 

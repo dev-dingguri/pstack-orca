@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.18.1 - submit stalled Codex starts
+
+For supervised local Codex terminals, orca-delegate now checks for a turn after Orca accepts the prompt. If the turn has not started, the helper sends one bare Enter and checks again. It reports the Dispatch ID and terminal handle if submission remains unconfirmed.
+
 ## 0.18.0 - merge pstack-claude 0.9.188
 
 This release merges pstack-claude from 0.9.178 to 0.9.188 (`843f044`). The merge brings in upstream's Cursor sync to `b87eb86` (v0.15.51) with the `no-prose` skill, Lean proof charts in `statechart`, Codex goals for unattended work and the Codex wake-up rule up front, `show-me-your-work` keeping decision logs out of `git status`, and `watch-pr` and worktree-audit fixes.
