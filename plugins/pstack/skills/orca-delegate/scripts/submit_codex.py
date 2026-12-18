@@ -22,7 +22,7 @@ def started(result, dispatch_id, handle):
         raise ValueError('Dispatch or terminal mismatch')
     if dispatch['status'] == 'completed':
         return True
-    if (dispatch['status'] != 'pending' or dispatch['capabilityRevokedAt'] is not None
+    if (dispatch['status'] not in ('pending', 'dispatched') or dispatch['capabilityRevokedAt'] is not None
             or worker['state'] == 'failed'):
         raise ValueError('Dispatch is no longer eligible for submission')
     if (worker['state'] == 'ready' or worker['stage'] == 'turn_started'
@@ -32,11 +32,13 @@ def started(result, dispatch_id, handle):
     options = worker['startOptions']
     terminal = result['terminal']
     observation = result['observation']
-    if (worker['stage'] not in ('turn_start_unobserved', 'input_accepted')
+    if (dispatch['status'] != 'pending'
+            or worker['stage'] not in ('turn_start_unobserved', 'input_accepted')
             or dispatch['hostScope']['kind'] != 'local' or options['agent'] != 'codex'
             or options['mode']['mode'] != 'terminal' or terminal['handle'] != handle
             or terminal['connected'] is not True or terminal['writable'] is not True
-            or observation['exactWorker'] is not True or observation.get('agentWait')):
+            or observation['exactWorker'] is not True
+            or 'agentWait' not in observation or observation['agentWait'] is not None):
         raise ValueError('Cannot confirm a local Codex terminal safe for submission')
     return False
 
@@ -52,9 +54,9 @@ def main(args):
                 if started(result, dispatch, handle):
                     return 0
             if attempt == 0:
-                (Path(directory) / 'codex-enter.claim').touch(exist_ok=False)
+                (Path(directory) / f'codex-enter-{dispatch}.claim').touch(exist_ok=False)
                 sent = orca(executable, 'terminal', 'send', '--terminal', handle, '--text', '', '--enter')
-                if sent['accepted'] is not True:
+                if sent['send']['accepted'] is not True:
                     raise ValueError('Orca refused Enter')
         raise ValueError('No turn observed after Enter')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:

@@ -39,7 +39,7 @@ Report the start outcome to the user in one line as soon as it is known, whether
 
 ## Submission check
 
-Check the receipt immediately after `worker-start`, even on a nonzero exit. A `ready` receipt needs no input. Check submission for `input_accepted` or `outcome_unknown` with `turn_start_unobserved`. Never resend the prompt or send a second Enter. For a failed or revoked Dispatch, a remote worker, or a worker without a confirmed local terminal, follow the built-in recovery guide by Dispatch ID without terminal input.
+Check the receipt immediately after `worker-start`, even on a nonzero exit. A `ready` worker has started even at stage `input_accepted`. Send nothing and skip the helper. Check submission when the receipt shows `outcome_unknown` with `turn_start_unobserved`. Never resend the prompt or send a second Enter. For a failed or revoked Dispatch, a remote worker, or a worker without a confirmed local terminal, follow the built-in recovery guide by Dispatch ID without terminal input.
 
 For a supervised local Codex terminal, run [submit_codex.py](scripts/submit_codex.py) in the same shell step as the launch. Pass the selected executable, the receipt's exact IDs, and the original contract directory.
 
@@ -47,7 +47,7 @@ For a supervised local Codex terminal, run [submit_codex.py](scripts/submit_code
 python -B <skill-directory>/scripts/submit_codex.py <orca-executable> <dispatch-id> <terminal-handle> <call-directory>
 ```
 
-The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. Keep its `codex-enter.claim` file with the contract through recovery. If the helper fails or cannot run, report the start failure with both IDs. Inspect the Dispatch before recovery. Never follow the helper with a manual Enter.
+The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. Keep its `codex-enter-<dispatch-id>.claim` file with the contract through recovery. If the helper fails or cannot run, report the start failure with both IDs. Inspect the Dispatch before recovery. Never follow the helper with a manual Enter.
 
 For other local terminal agents, read the exact worker once with `worker-read`. If no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`. Continue under the built-in guide.
 

@@ -260,8 +260,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run the prepare_contract tests
-        run: python3 -m unittest -v test_prepare_contract
+      - name: Run the contract and Codex submission tests
+        run: python3 -m unittest -v test_prepare_contract test_submit_codex
 
   statechart-types:
     name: Statechart & JS static checks
