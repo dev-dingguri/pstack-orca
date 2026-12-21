@@ -2,6 +2,16 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.18.2 - keep orca-delegate to the Orca hand-off
+
+orca-delegate now covers only how work goes to Orca workers and how results come back: launch, submission check, contract and result files, cleanup, unsupervised launch, and the nesting limit. The rules it held beyond that are deleted, not moved.
+
+- Deleted from the skill: what a brief should give the worker and that the worker chooses its own methods, the rule against editing a worktree while a worker uses it (poteto-mode already holds the Orca worktree rule), the paragraph on carrying poteto-mode into the contract (run-role owns it), the Communication language section, and the sentences on how the caller judges and accepts a result.
+- Questions without a reply keeps one rule: the contract says how the worker handles an open question, and the worker records each one and what it did about it in the result.
+- file-delivery drops the worker's communication language from the contract contents and the Task spec's list of fields.
+- The skill description, `CLAUDE.md`, and `docs/reference.md` describe the narrower scope.
+- When the Codex submission helper fails or cannot run, the caller reads the worker once with `worker-read`. If the prompt still sits in the composer and no turn has started, it sends one bare Enter, as for other local terminal agents, and never resends the prompt. On 2026-12-21 the helper failed on a 15-second `worker-show` timeout after it touched its claim file, the prompt stayed unsent in the composer, and the rule against a manual Enter left the worker stuck until the user pressed Enter.
+
 ## 0.18.1 - submit stalled Codex starts
 
 For supervised local Codex terminals, orca-delegate now checks for a turn after Orca accepts the prompt. If the turn has not started, the helper sends one bare Enter and checks again. It reports the Dispatch ID and terminal handle if submission remains unconfirmed.

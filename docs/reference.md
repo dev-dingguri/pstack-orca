@@ -168,7 +168,7 @@ plugins/pstack/
   .codex-plugin/plugin.json       Codex plugin manifest
   skills/                        Shared skills, references, and scripts
     run-role/                    Role dispatch: native subagent or Orca worker
-    orca-delegate/               Bundled Orca delegation policy and contract helper
+    orca-delegate/               Bundled Orca worker launch, contract and result handling
   agents/                        Claude Code subagent definitions
   hooks/                         Startup routing for Claude Code and Codex
 docs/adr/                        Decisions this fork made

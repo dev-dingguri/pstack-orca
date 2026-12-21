@@ -1,13 +1,13 @@
 ---
 name: orca-delegate
-description: "Apply delegation policy and file delivery rules to supervised Orca workers. Use for explicit $orca-delegate calls, explicit supervised Orca worker requests, the run-role skill's cross-provider entries, or Orca coordinator-managed execution. Not for worktree creation with native subagents or full ownership handoffs."
+description: "Hand work to supervised Orca workers and collect their results: launch, submission check, contract and result files. Use for explicit $orca-delegate calls, explicit supervised Orca worker requests, the run-role skill's cross-provider entries, or Orca coordinator-managed execution. Not for worktree creation with native subagents or full ownership handoffs."
 ---
 
 # Orca Delegate
 
 Check [run-role's agent-path rules](../run-role/SKILL.md#2-decide-the-path-per-dispatch) before loading Orca execution guides. Creating an Orca worktree and using subagents does not select this skill. Same-provider work uses native subagents unless the user explicitly selects an Orca worker or terminal agent. An existing Orca coordination contract still governs its assigned workers.
 
-This skill defines delegation policy and file delivery. Read and follow the installed `orca-cli` skill to select the executable and the installed `orchestration` skill for execution, observation, completion accounting, and recovery. Locate them through the host's skill catalog; do not assume they are bundled with pstack. Follow those skills' guide-loading instructions, including any version-matched guides and conditional references they require. References to the built-in guide below mean the guide loaded through those skills. Do not maintain a separate command reference or lifecycle here. Use `orca-cli` for full ownership handoffs.
+This skill covers how work goes to Orca workers and how results come back. Read and follow the installed `orca-cli` skill to select the executable and the installed `orchestration` skill for execution, observation, completion accounting, and recovery. Locate them through the host's skill catalog; do not assume they are bundled with pstack. Follow those skills' guide-loading instructions, including any version-matched guides and conditional references they require. References to the built-in guide below mean the guide loaded through those skills. Do not maintain a separate command reference or lifecycle here. Use `orca-cli` for full ownership handoffs.
 
 A bare request to review, implement, or diagnose does not invoke this skill. A request for an Orca subagent whose result the caller will collect is supervised delegation. The pstack `run-role` skill is such a caller: it supplies the provider, model, mode, and work location for every entry whose provider is not the host. Reading this skill to edit or discuss it does not start a worker.
 
@@ -19,15 +19,9 @@ For coordinator-managed work, the caller supplies the work location, provider, f
 
 When the caller supplies both model and effort, pass them as `--model` and `--effort` using the installed orchestration skill's launch procedure. Keep them in the contract as well; prompt text alone does not configure reasoning effort. If the receipt cannot confirm a setting, report it as unconfirmed rather than applied.
 
-Give the worker the objective, authority boundaries, acceptance evidence, and context it cannot access. Let it choose discovery, implementation, and validation methods within that scope. Do not copy parent execution identifiers or lifecycle commands into the contract; the worker follows Orca's injected preamble. Delegation does not expand authority or concurrency limits. Do not concurrently edit source or mutate shared check resources while another worker or review uses them. This binds the caller too: while a worker runs in a worktree, including a `consult` worker, leave that worktree's source and shared check resources unchanged. Make needed edits after the worker settles or in a separate worktree.
+Do not copy parent execution identifiers or lifecycle commands into the contract; the worker follows Orca's injected preamble.
 
 Tell the worker in its contract that it starts no Orca workers and runs no `arena`, `interrogate`, or `thermos`, and that it puts the same limit in every native brief it writes. It may use its own provider's native subagents. When a step of its work needs another provider or one of those skills, it skips that step, records the skipped step in the result, and continues the rest of the work. Nobody could answer a nested worker's questions or failed start, and its completion messages would reach the wrong session.
-
-Preserve the parent's poteto-mode state and role-specific instructions in the worker contract under [run-role's propagation policy](../run-role/SKILL.md#carry-poteto-mode-into-the-brief). Apply that policy to standalone delegations too. Before launch, read the contract back and check that it carries the state, the nesting limit, the applicable instructions, and worker-readable skill paths when required. A launch receipt confirms dispatch, not that the worker read or followed the skill.
-
-## Communication language
-
-Use English by default for agent-to-agent task specs, contracts, questions, replies, status updates, completion summaries, and internal result files. Include this rule in the worker contract so it applies in both directions. Use another language when explicitly requested or needed for the task, and preserve quoted source text. User-facing deliverables follow the user's requested language; a Korean user conversation alone does not change the language of internal coordination.
 
 ## Availability
 
@@ -47,7 +41,7 @@ For a supervised local Codex terminal, run [submit_codex.py](scripts/submit_code
 python -B <skill-directory>/scripts/submit_codex.py <orca-executable> <dispatch-id> <terminal-handle> <call-directory>
 ```
 
-The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. Keep its `codex-enter-<dispatch-id>.claim` file with the contract through recovery. If the helper fails or cannot run, report the start failure with both IDs. Inspect the Dispatch before recovery. Never follow the helper with a manual Enter.
+The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. Keep its `codex-enter-<dispatch-id>.claim` file with the contract through recovery. If the helper fails or cannot run, read the exact worker once with `worker-read`. If the prompt still sits in the composer and no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`, as for other local terminal agents. Never resend the prompt. Report the start outcome with both IDs.
 
 For other local terminal agents, read the exact worker once with `worker-read`. If no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`. Continue under the built-in guide.
 
@@ -62,7 +56,7 @@ Follow user-specified budgets, deadlines, and stopping conditions. This skill ad
 
 ## Delivery and results
 
-Read [file-delivery.md](references/file-delivery.md) before preparing a contract. It defines storage, access checks, result transport, retention, and cleanup. For a standalone task, finalize the contract before `worker-start`; use the built-in guide's separate Task creation path only when the work requires it, such as dependency planning. Keep a concise, self-contained Task spec with target, objective, constraints, ownership, acceptance evidence, and the absolute contract path. Put detailed requirements only in the contract file.
+Read [file-delivery.md](references/file-delivery.md) before preparing a contract. It defines storage, access checks, result transport, retention, and cleanup. For a standalone task, finalize the contract before `worker-start`; use the built-in guide's separate Task creation path only when the work requires it, such as dependency planning. Keep the Task spec short and point it at the absolute contract path. Put detailed requirements only in the contract file.
 
 As a native subagent, never run `orca orchestration check` or read the Run inbox. This applies if the host's subagent tool started you or your brief identifies you as a native subagent. Start every Orca worker through [Unsupervised launch](#unsupervised-launch), not `worker-start`. You share the session's terminal, so Orca would deliver a supervised worker's `worker_done` to the session, which would be woken for mail it has nothing to do with. Before launch, require a fresh result file even for a same-provider worker. Tell the worker in its contract to skip `ask` and follow [Questions without a reply](#questions-without-a-reply).
 
@@ -70,11 +64,11 @@ As the native subagent, use the result file in place of the completion message. 
 
 As the Run owner, follow [run-role's owner rule](../run-role/SKILL.md#steps) and, in a headless Claude Code session, its [rule to stay in the turn](../run-role/SKILL.md#6-collect). For your own dispatches, match each completion message to the expected Task and Dispatch. Follow the built-in guide for acknowledgment and terminal disposition, and the file-delivery reference for cleanup.
 
-Read the complete result and verify it against the original request. Compare consultation claims with sources, or inspect execution changes and validation evidence. The caller accepts or rejects the work and handles questions within existing authority. Judge completeness from the required result content and evidence, plus the matched completion message when you own the Run. No report terminator is required. Follow the caller's response format and use the user's requested language for the final user-facing report. Disclose uncertainty, failed validation, or retained resources when they affect the outcome or subsequent work.
+Read the complete result, not only the completion message. Judge completeness from the required result content, plus the matched completion message when you own the Run. No report terminator is required. Report retained resources when they affect subsequent work.
 
 ### Questions without a reply
 
-Nobody answers the worker's questions, so the contract says how it handles them. It decides open questions within its assigned scope and records each decision in the result. [Delegation does not expand authority](#caller-and-worker), so it does not settle a question outside the caller's authority, such as product or requirement behavior, an interface it was not assigned, or anything the contract reserves for the user. It records that question in the result and stops that part of the work. A role whose job is to decide, such as an arena candidate choosing its design, still makes that decision.
+Nobody answers the worker's questions, so the contract says how the worker handles an open question, and the worker records each one and what it did about it in the result.
 
 ## Unsupervised launch
 
