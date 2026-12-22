@@ -21,6 +21,15 @@ def snapshot(activity=None, dispatch='ctx_a', handle='term_b'):
     }
 
 
+TIMEOUT = 'timeout'
+
+
+def unprobed():
+    state = snapshot()
+    del state['observation']['agentWait']
+    return state
+
+
 class SubmissionTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -34,6 +43,12 @@ class SubmissionTests(unittest.TestCase):
     def check(self, *states, accepted=True, after_enter=None, dispatch='ctx_a', handle='term_b'):
         initial_count = len(self.sent)
         remaining = iter(states)
+        replies_after_enter = iter(after_enter if isinstance(after_enter, list) else [after_enter])
+        last_after_enter = after_enter[-1] if isinstance(after_enter, list) else after_enter
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
 
         def run(command, **kwargs):
             if command[1:3] == ['terminal', 'send']:
@@ -42,11 +57,20 @@ class SubmissionTests(unittest.TestCase):
             else:
                 self.assertEqual(command, ['orca-dev', 'orchestration', 'worker-show',
                                            '--dispatch', dispatch, '--full', '--json'])
-                result = after_enter if len(self.sent) > initial_count and after_enter else next(remaining, states[-1])
+                if len(self.sent) > initial_count and after_enter:
+                    result = next(replies_after_enter, last_after_enter)
+                else:
+                    result = next(remaining, states[-1])
+                if result == TIMEOUT:
+                    clock[0] += kwargs['timeout']
+                    raise subprocess.TimeoutExpired(command, kwargs['timeout'])
             return subprocess.CompletedProcess(command, 0, json.dumps({'ok': True, 'result': result}))
 
-        with patch('subprocess.run', run), patch('time.sleep'), patch('sys.stderr', self.errors):
-            return main(['orca-dev', dispatch, handle, self.directory])
+        with patch('subprocess.run', run), patch('time.sleep', sleep), \
+                patch('time.monotonic', lambda: clock[0]), patch('sys.stderr', self.errors):
+            code = main(['orca-dev', dispatch, handle, self.directory])
+        self.elapsed = clock[0]
+        return code
 
     def test_slow_turn_needs_no_enter(self):
         self.assertEqual(self.check(snapshot(), snapshot('working')), 0)
@@ -64,12 +88,41 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_absent_agent_wait_sends_nothing(self):
-        state = snapshot()
-        del state['observation']['agentWait']
-        self.assertEqual(self.check(state), 1)
+        self.assertEqual(self.check(unprobed()), 1)
         self.assertEqual(self.sent, [])
         self.assertIn('ctx_a', self.errors.getvalue())
         self.assertIn('term_b', self.errors.getvalue())
+
+    def test_slow_status_reply_before_enter_is_asked_again(self):
+        code = self.check(TIMEOUT, snapshot(), after_enter=snapshot('working'))
+        self.assertEqual(self.sent, [self.enter])
+        self.assertEqual(code, 0)
+
+    def test_agent_wait_missing_from_one_slow_probe_is_asked_again(self):
+        code = self.check(unprobed(), snapshot(), after_enter=snapshot('working'))
+        self.assertEqual(self.sent, [self.enter])
+        self.assertEqual(code, 0)
+
+    def test_slow_status_reply_after_enter_is_asked_again(self):
+        code = self.check(snapshot(), after_enter=[TIMEOUT, unprobed(), snapshot('working')])
+        self.assertEqual(self.sent, [self.enter])
+        self.assertEqual(code, 0)
+
+    def test_turn_that_shows_late_after_enter_counts_as_started(self):
+        code = self.check(snapshot(), after_enter=[snapshot()] * 15 + [snapshot('working')])
+        self.assertEqual(self.sent, [self.enter])
+        self.assertEqual(code, 0)
+
+    def test_no_enter_while_status_never_answers(self):
+        self.assertEqual(self.check(TIMEOUT), 1)
+        self.assertEqual(self.sent, [])
+        self.assertLess(self.elapsed, 120)
+
+    def test_human_prompt_after_a_slow_reply_receives_nothing(self):
+        state = snapshot()
+        state['observation']['agentWait'] = {'reason': 'permission'}
+        self.assertEqual(self.check(TIMEOUT, state), 1)
+        self.assertEqual(self.sent, [])
 
     def test_ready_input_accepted_receipt_is_started(self):
         state = snapshot()
