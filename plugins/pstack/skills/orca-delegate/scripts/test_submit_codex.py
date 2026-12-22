@@ -53,6 +53,9 @@ class SubmissionTests(unittest.TestCase):
         def run(command, **kwargs):
             if command[1:3] == ['terminal', 'send']:
                 self.sent.append(command)
+                if accepted == TIMEOUT:
+                    clock[0] += kwargs['timeout']
+                    raise subprocess.TimeoutExpired(command, kwargs['timeout'])
                 result = {'send': {'handle': handle, 'accepted': accepted, 'bytesWritten': int(accepted)}}
             else:
                 self.assertEqual(command, ['orca-dev', 'orchestration', 'worker-show',
@@ -149,6 +152,11 @@ class SubmissionTests(unittest.TestCase):
     def test_refused_enter_is_final(self):
         self.assertEqual(self.check(snapshot(), accepted=False), 1)
         self.assertEqual(self.sent, [self.enter])
+
+    def test_slow_enter_reply_is_watched_and_never_resent(self):
+        code = self.check(snapshot(), accepted=TIMEOUT, after_enter=snapshot('working'))
+        self.assertEqual(self.sent, [self.enter])
+        self.assertEqual(code, 0)
 
     def test_unsafe_targets_receive_nothing(self):
         for field, changes in [
