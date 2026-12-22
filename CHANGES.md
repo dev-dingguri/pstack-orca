@@ -2,6 +2,15 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.18.3 - submit stalled Codex starts on a loaded machine
+
+Codex starts stall in the composer most often when the machine is under heavy load and the injected text is long. The submission helper gave up in the same conditions. On 2026-12-21 one `worker-show` call passed its 15-second timeout, and the helper stopped without confirming the start.
+
+- The helper asks again when `worker-show` times out or when Orca omits `agentWait`, which Orca does when its agent probe answers late. It still sends Enter only after a reply that shows no turn and no prompt waiting for a human.
+- It waits at least 5 seconds for a turn before Enter and up to 45 seconds after it. Both waits were about 2 seconds. The values are chosen, not measured.
+- When the reply to Enter itself times out, the helper keeps watching for the turn and never sends a second Enter.
+- orca-delegate applies the same check to a follow-up that reopens a finished Codex worker. On 2026-12-19 such a follow-up sat unsubmitted for about two hours.
+
 ## 0.18.2 - keep orca-delegate to the Orca hand-off
 
 orca-delegate now covers only how work goes to Orca workers and how results come back: launch, submission check, contract and result files, cleanup, unsupervised launch, and the nesting limit. The rules it held beyond that are deleted, not moved.

@@ -41,7 +41,11 @@ For a supervised local Codex terminal, run [submit_codex.py](scripts/submit_code
 python -B <skill-directory>/scripts/submit_codex.py <orca-executable> <dispatch-id> <terminal-handle> <call-directory>
 ```
 
-The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. Keep its `codex-enter-<dispatch-id>.claim` file with the contract through recovery. If the helper fails or cannot run, read the exact worker once with `worker-read`. If the prompt still sits in the composer and no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`, as for other local terminal agents. Never resend the prompt. Report the start outcome with both IDs.
+The helper polls `worker-show` for a turn, sends one bare Enter only if needed, then polls again. It asks again when Orca answers late, so it can run for over two minutes; set the shell timeout to cover that and the launch. Keep its `codex-enter-<dispatch-id>.claim` file with the contract through recovery. If the helper fails or cannot run, read the exact worker once with `worker-read`. If the prompt still sits in the composer and no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`, as for other local terminal agents. Never resend the prompt. Report the start outcome with both IDs.
+
+A follow-up sent to a finished Codex worker reopens it as a new Dispatch that can stall the same way. Read the receipt of every such send, and run the same check with the new Dispatch ID.
+
+Stalled starts are most frequent when the machine is under heavy load and the injected text is long, as the user reported on 2026-12-22. Keep the Task spec and any follow-up short and point them at a file.
 
 For other local terminal agents, read the exact worker once with `worker-read`. If no turn has started, send one bare Enter with the selected executable's `terminal send --terminal <handle> --text "" --enter`. Continue under the built-in guide.
 
