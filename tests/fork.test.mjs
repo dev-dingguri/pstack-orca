@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { fanOutSkills, overrideSheetBlock, poolRoles, roleEntries, rolesSection } from "../tools/fork.mjs";
-import { loadModels, parseModels, strayModelSlugs } from "../tools/generate.mjs";
+import { strayModelSlugs } from "../tools/generate.mjs";
+import { loadModels, parseModels } from "../tools/models.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const raw = JSON.parse(readFileSync(join(repoRoot, "plugins/pstack/models.json"), "utf8"));

@@ -1,12 +1,11 @@
 // Unit tests for the generator: the region model that stamps model policy into
-// skills, the version stamp, the validators, and the plan it writes from.
-import { afterEach, describe, expect, test } from "bun:test";
+// skills, the version stamp, the lead lines, the validators, and the plan it
+// writes from.
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -15,8 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -27,73 +25,25 @@ import {
   deriveSkill,
   loadLeadLines,
   noteSkills,
-  effortSection,
   OWNED_DIRS,
   plan,
   PORTABLE_ASSETS,
   problems,
-  stampLeadLine,
-  fenceUnder,
-  loadModels,
-  parseFrontmatter,
-  publicSkills,
-  slashCommands,
   regions,
-  section,
+  stampLeadLine,
   stampVersion,
   strayModelSlugs,
-  tableRows,
 } from "../tools/generate.mjs";
+import { fenceUnder, parseFrontmatter } from "../tools/markdown.mjs";
+import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
 import { walk } from "../tools/validate-skills.mjs";
+import { scratch, scratchCheckout } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const models = loadModels();
 const leads = loadLeadLines();
 const [codex] = RUNTIMES;
-
-const lines = (text) => text.split("\n");
-const spanned = (locate, doc) => {
-  const span = locate(doc);
-  return span && doc.slice(...span);
-};
-
-describe("locators", () => {
-  test("section spans from the heading to the next ## heading", () => {
-    const doc = lines("# T\n\n## Models\n\nold\n\n## Next\nx");
-    expect(spanned(section("Models"), doc)).toEqual(["", "old", ""]);
-    expect(spanned(section("Next"), doc)).toEqual(["x"]);
-    expect(spanned(section("Absent"), doc)).toBeNull();
-  });
-
-  test("fenceUnder spans the inside of the first matching fence after the titled step, whatever its number", () => {
-    const doc = lines("### 5. Write the override sheet\n\ntext\n```markdown\na\nb\n```\nafter");
-    const renumbered = lines("### 6. Write the override sheet\n```markdown\na\n```");
-    const unclosed = lines("### 5. Write the override sheet\n```markdown\nunclosed");
-    expect(spanned(fenceUnder("Write the override sheet", "markdown"), doc)).toEqual(["a", "b"]);
-    expect(spanned(fenceUnder("Write the override sheet", "markdown"), renumbered)).toEqual(["a"]);
-    expect(spanned(fenceUnder("Write the override sheet", "yaml"), doc)).toBeNull();
-    expect(spanned(fenceUnder("Write", "markdown"), doc)).toBeNull();
-    expect(spanned(fenceUnder("Absent", "markdown"), doc)).toBeNull();
-    expect(spanned(fenceUnder("Write the override sheet", "markdown"), unclosed)).toBeNull();
-  });
-
-  test("fenceUnder ignores headings and fences quoted inside examples", () => {
-    const doc = ["~~~~", "### 2. Write the override sheet", "```markdown", "quoted", "```", "~~~~",
-      "### 3. Write the override sheet", "````text", "### Later step", "````", "#### Template",
-      "```markdown", "owned", "```"];
-    expect(spanned(fenceUnder("Write the override sheet", "markdown"), doc)).toEqual(["owned"]);
-  });
-
-  test("tableRows spans the consecutive rows with the prefix after the separator", () => {
-    const doc = lines("| Subagent | Default model |\n| --- | --- |\n| Reviewer A | x |\n| Reviewer B | y |\n\ntext");
-    expect(spanned(tableRows("| Subagent | Default model |", "| Reviewer "), doc)).toEqual([
-      "| Reviewer A | x |",
-      "| Reviewer B | y |",
-    ]);
-    expect(spanned(tableRows("| Other |", "|"), doc)).toBeNull();
-  });
-});
 
 describe("regions", () => {
   test("every skill in models.json gets its model defaults and the Reasoning effort section stamped", () => {
@@ -171,7 +121,8 @@ describe("regions", () => {
   test("setup-pstack override sheet scopes PSTACK_SESSION_HOOK=off to the runtimes that honor it", () => {
     const file = "plugins/pstack/skills/setup-pstack/SKILL.md";
     const stamped = applyRegions(file, readFileSync(join(repoRoot, file), "utf8"), models);
-    const sheet = spanned(fenceUnder("Write the override sheet", "markdown"), lines(stamped))?.join("\n") ?? "";
+    const lines = stamped.split("\n");
+    const sheet = lines.slice(...fenceUnder("Write the override sheet", "markdown")(lines)).join("\n");
     expect(sheet).not.toContain("leaves it on unless the environment sets `PSTACK_SESSION_HOOK=off`");
     expect(sheet).toContain("`session hook: off` stops the supported runtime's pstack routing hook from injecting the poteto-mode mandate; any other value, or no line, leaves it on.");
     expect(sheet).toContain("Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code, and on Codex when the runtime passes the variable to its hooks.");
@@ -347,52 +298,6 @@ describe("assertChangesHeading", () => {
   });
 });
 
-describe("slashCommands", () => {
-  const reference = (rows) => `# R\n\n| command | use it when |\n| --- | --- |\n${rows.join("\n")}\n\nafter\n`;
-
-  test("reads names in row order", () => {
-    const text = reference(["| `/b` | second thing |", "| `/a` | first thing |"]);
-    expect(slashCommands(text, ["a", "b"])).toEqual([{ name: "b" }, { name: "a" }]);
-  });
-
-  test("names a skill without a row and a row without a skill", () => {
-    expect(() => slashCommands(reference(["| `/a` | x |", "| `/gone` | y |"]), ["a", "new"])).toThrow(
-      "row without a skill: gone; skill without a row: new",
-    );
-  });
-
-  test("rejects a malformed row and a missing table", () => {
-    expect(() => slashCommands(reference(["| /a | x |"]), ["a"])).toThrow("row 1 is not");
-    expect(() => slashCommands("# R\n\nno table\n", ["a"])).toThrow("table header not found");
-  });
-
-  test("the live reference names exactly the public skills, poteto-mode first", () => {
-    const text = readFileSync(join(repoRoot, "docs/reference.md"), "utf8");
-    const rows = slashCommands(text, publicSkills(join(repoRoot, "plugins/pstack/skills")));
-    expect(rows[0].name).toBe("poteto-mode");
-  });
-});
-
-describe("parseFrontmatter", () => {
-  test("splits the YAML block from the body", () => {
-    expect(parseFrontmatter("---\nname: x\nflag: false \n---\n\nbody\n")).toEqual({
-      data: { name: "x", flag: false },
-      body: "\nbody\n",
-    });
-  });
-
-  test("reads a CRLF block", () => {
-    expect(parseFrontmatter("---\r\nname: x\r\n---\r\nbody\r\n")).toEqual({ data: { name: "x" }, body: "body\r\n" });
-  });
-
-  test("returns null data and the whole text when there is no block", () => {
-    expect(parseFrontmatter("# title\n---\nname: x\n---\n")).toEqual({
-      data: null,
-      body: "# title\n---\nname: x\n---\n",
-    });
-  });
-});
-
 describe("deriveSkill", () => {
   const front = (flags, name = "x") => `---\nname: ${name}\ndescription: d\n${flags}---\n\nbody\n`;
 
@@ -538,49 +443,9 @@ describe("lead lines", () => {
 
 });
 
-describe("effort section", () => {
-  const pluginRoot = join(fileURLToPath(new URL("..", import.meta.url)), "plugins/pstack");
-
-  test("plugin.json carries no agents list, so Claude Code registers agents/ by default", () => {
-    expect(JSON.parse(readFileSync(join(pluginRoot, ".claude-plugin/plugin.json"), "utf8"))).not.toHaveProperty("agents");
-  });
-
-  test("no effort-agents directory ships", () => {
-    expect(existsSync(join(pluginRoot, "effort-agents"))).toBe(false);
-  });
-
-  test("the stamped section names every level, the default, and the effort field of Claude Code and Codex", () => {
-    const text = effortSection(["low", "max"], "high");
-    for (const level of ["low", "max", "high"]) expect(text).toContain(`\`${level}\``);
-    expect(text).toContain("`effort` on the Claude Code `Agent` call");
-    expect(text).toContain("`reasoning_effort`");
-    expect(text).not.toContain("effort-<level>");
-  });
-
-  test("Codex model and effort fields defer to the platform mapping's schema check", () => {
-    const text = effortSection(["low", "max"], "high");
-    expect(text).toContain("On Codex, run-role passes `model` and `reasoning_effort` only as the platform mapping's schema check allows");
-  });
-
-  test("session effort outside Claude Code defers to the platform mapping", () => {
-    const text = effortSection(["low", "max"], "session");
-    expect(text).toContain("On other runtimes, follow the platform mapping for `session`");
-  });
-});
-
 describe("plan, changes, apply", () => {
-  const made = [];
-  afterEach(() => {
-    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
-  const scratch = (prefix) => {
-    const dir = mkdtempSync(join(tmpdir(), prefix));
-    made.push(dir);
-    return dir;
-  };
   const repoCopy = () => {
-    const dir = scratch("pstack-generate-");
-    cpSync(repoRoot, dir, { recursive: true, filter: (src) => ![".git", "node_modules"].includes(basename(src)) });
+    const dir = scratchCheckout("pstack-generate-");
     symlinkSync(join(repoRoot, "node_modules"), join(dir, "node_modules"));
     return dir;
   };
@@ -915,6 +780,29 @@ describe("plan, changes, apply", () => {
     ]);
   });
 
+  test("problems reports a bare dispatch of one agent beside another agent it cannot read", () => {
+    const root = repoCopy();
+    const agent = "plugins/pstack/agents/comment-sicko.md";
+    writeFileSync(join(root, agent), readFileSync(join(root, agent), "utf8").replace(/^name: .*$/m, "name: sicko"));
+    append(root, "plugins/pstack/skills/unslop/SKILL.md", '\nsubagent_type: "poteto-agent"\n');
+    expect(problems(root)).toEqual([
+      expect.stringContaining("./agents/comment-sicko.md: "),
+      expect.stringContaining("skills/unslop/SKILL.md:"),
+    ]);
+  });
+
+  test.each(["", "2026"])("problems reports an agent whose description is not text: %p", (value) => {
+    const root = repoCopy();
+    const agent = "plugins/pstack/agents/comment-sicko.md";
+    writeFileSync(
+      join(root, agent),
+      readFileSync(join(root, agent), "utf8").replace(/^description: .*$/m, `description: ${value}`),
+    );
+    expect(problems(root)).toEqual([
+      expect.stringContaining("./agents/comment-sicko.md: frontmatter needs a name and a description"),
+    ]);
+  });
+
   test("problems reports an agent whose frontmatter name is not its file name", () => {
     const root = repoCopy();
     const agent = "plugins/pstack/agents/comment-sicko.md";
@@ -935,6 +823,13 @@ describe("plan, changes, apply", () => {
         expect.stringContaining("plugins/pstack/skills/tdd/SKILL.md:"),
       ]);
     }
+  });
+
+  test("problems checks the hooks file the Codex manifest names", () => {
+    const root = repoCopy();
+    const hooks = join(root, "plugins/pstack/hooks/codex-hooks.json");
+    writeFileSync(hooks, readFileSync(hooks, "utf8").replaceAll("hooks/session-start.sh", "hooks/gone.sh"));
+    expect(problems(root)).toEqual([expect.stringContaining("hooks/gone.sh does not exist")]);
   });
 
   // #265: 0.9.83 shipped this file, and Codex then loaded no plugin hooks.

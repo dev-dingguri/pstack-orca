@@ -19,6 +19,8 @@ const VERIFIED = [
   "skills/poteto-mode/scripts/codex-session-effort.mjs",
   "skills/poteto-mode/scripts/watch-pr/policy.ts",
   "skills/poteto-mode/scripts/watch-pr/shipping.test.ts",
+  // Holds the changed-fact comparison the scan flagged inside policy.ts.
+  "skills/poteto-mode/scripts/watch-pr/snapshot-guards.ts",
   "skills/poteto-mode/scripts/watch-pr/types.ts",
   "skills/poteto-mode/scripts/worktree-audit.mjs",
   "skills/reflect/scripts/claude-project-dir.mjs",
@@ -76,14 +78,15 @@ describe("each file the scan verified", () => {
   });
 });
 
+const shipped = (pattern) =>
+  execFileSync("git", ["ls-files", pattern], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+
 // The scan's download-and-run screen also reads skill text and the printable
 // bytes of images. It flagged `eval` written as code in a reference file, while
 // the word eval in plain prose passed. It flagged the 1254-pixel icon in three
 // encodes of about 900 KB, whatever their bytes held, and passed the icon at
 // 512 pixels and 192,542 bytes, so the screen trips on the volume of image
 // bytes. A PNG stays within the size a scan has passed.
-const shipped = (pattern) =>
-  execFileSync("git", ["ls-files", pattern], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
 const CODE_EVAL = /`#?eval`/;
 const PNG_BYTE_CEILING = 200_000;
 

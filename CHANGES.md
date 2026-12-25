@@ -2,6 +2,20 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 0.19.0 - merge pstack-claude 1.0.2
+
+This release merges pstack-claude from 0.9.188 to 1.0.2 and one commit after it (`6c45794`). Most of that range is Pi, installer, and other builds the fork does not ship. Cursor's pstack, cursor-team-kit, and thermos have no commits past the current pins, so `tools/upstream.json` is unchanged.
+
+- `watch-pr` shows a workflow that failed to start, or one that waits for a maintainer's approval, while it waits for a cancelled check to be replaced. It also reports a failed start whose run GitHub no longer lists, once the failure is two minutes old, where the watch used to end with a query error.
+- `worktree-audit.mjs` runs when `poteto-mode` is installed without the `reflect` skill. The helpers both skills use live in `reflect/scripts/script-lib.mjs`, and the generator copies that file into `poteto-mode/scripts/shared/`.
+- `statechart` names TLC or Java when either is still missing after `mise install`, keeps a Lean doc string's first sentence whole across abbreviations such as `e.g.`, and lists a hypothesis that a tactic rebinds inside a proof box.
+- The secret scan in CI fails when `git log` fails and on file names or UTF-16 files that gitleaks cannot read, and it scans merge commits, renamed files, and files that hold NUL bytes. Each push to `main` gets its own run.
+- The generator is split into `tools/models.mjs`, `tools/hook-schema.mjs`, `tools/markdown.mjs`, and `tools/plugin-layout.mjs`, as upstream did. The fork's renderers and `models.json` checks stay in `tools/fork.mjs`. The session-hook tests and the split sync tests follow upstream's new layout for Claude Code and Codex.
+- The fork leaves out the other runtimes' files, the installer, changelog fragments, and the Pi types job in CI, and removes the one-line DeepSeek Harness note upstream added to 18 skills. The Lean model of `watch-pr` under `lean/` is gone, because upstream deleted it.
+- `NOTICE.md` records the new pstack-claude pin, and `CONTEXT.md` defines "session hook".
+
+**Verified.** On Windows 11, `bun tools/generate.mjs --check`, `bun tools/sync.mjs --check-rules`, and the ownership check of all three Cursor components at their pins pass. Every file under `tests/` ran on the merged tree and on 0.18.3. The merged tree fails 115 tests here and 0.18.3 fails 145, but the merged run had a 60-second limit per test where 0.18.3 had 5, and some of its files used directory junctions for refused symlinks, so the totals are not a like-for-like count. All but six of the 115 also fail on 0.18.3, from symlinks refused with EPERM, UTF-16 sheets without `iconv`, backslash paths, and timeouts. The six are upstream's new tests. Four need a file name that ends in a backslash, one needs a symlink and passes with a directory junction in its place, and one sets `HOME`, which Node ignores on Windows, and its script gives the expected answer with `USERPROFILE` set. The `watch-pr` tests fail only where 0.18.3 fails, and its typecheck and formatting pass, as do the statechart typecheck and the `orca-delegate` helper tests. For `statechart`, CI's Windows check and the differential tests pass, and the test files that start no Java fail the same 122 tests as 0.18.3. The tests that start TLC through a shebang script cannot run on Windows. shellcheck, actionlint, and Linux CI did not run.
+
 ## 0.18.3 - submit stalled Codex starts on a loaded machine
 
 Codex starts stall in the composer most often when the machine is under heavy load and the injected text is long. The submission helper gave up in the same conditions. On 2026-12-21 one `worker-show` call passed its 15-second timeout, and the helper stopped without confirming the start.

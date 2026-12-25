@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# Give each push to main its own concurrency group so consecutive pushes never
+# cancel an earlier push's commit-range scan, while PR runs still cancel stale pushes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   gitleaks:
@@ -37,13 +39,99 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # Scans only the commits this event adds; falls back to full history when
-      # the base commit is absent (first push of a branch, force push).
+      # the base commit is absent (first push of a branch, force push). git log
+      # shows no diff for merge commits by default, so --diff-merges=first-parent
+      # is needed to scan secrets added while merging.
+      # gitleaks can report no leaks and exit 0 without reading every commit
+      # when its git log fails or writes a stderr line it does not tolerate, so
+      # run the same git log first and fail on either. The tolerated lines are
+      # copied from listenForStdErr in gitleaks 8.30.1 sources/git.go; check
+      # them when the version changes.
+      # git log shows no content for a file that .gitattributes marks -diff, or
+      # that holds a NUL byte, so --text makes it show every file as text.
+      # git log shows only the edits to a renamed file, and gitleaks may have
+      # skipped the old name, such as *.svg. --no-renames shows the whole file.
+      # gitleaks skips a file, without an error, when its name ends in a
+      # backslash, so fail on those too.
+      # gitleaks finds nothing in UTF-16 text, so fail on a file that starts with
+      # a UTF-16 byte order mark. A later commit that saves the file as UTF-8 does
+      # not help, since each is scanned.
+      # Any other file that holds a NUL byte may be UTF-16 or UTF-32 without the
+      # mark, or a binary with such text in it. So a second scan reads a copy of it
+      # that holds its ASCII text, read as UTF-16 and as UTF-32 in both byte orders,
+      # with a space for every other byte. It reads the copy under the file's own
+      # name, because some rules go by it, and under the blob's SHA, because
+      # gitleaks dir skips a name that holds an archive's extension, such as the
+      # .br in app.browser.config. The log lists the path for each SHA. The second
+      # scan reads whole files, so an edit also reports a secret that was there
+      # before, and it can report one secret up to four times.
+      # A git textconv filter could not do this: git applies the commit's own
+      # .gitattributes first, which can hide a secret from the first scan too.
+      # A commit cannot turn the scan off for itself: gitleaks reads neither its
+      # .gitleaks.toml, nor its .gitleaksignore, nor its gitleaks:allow comments.
+      # To allow a false positive, extend the config that the step writes.
+      # git and gitleaks print text from the commits, which the runner could
+      # read as workflow commands. stop-commands turns those off for the rest of
+      # the step, and the token turns them on again for the step's own error.
       - name: Scan new commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          exec 2>&1
+          resume_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$resume_token"
+          fail() {
+            printf '\n::%s::\n::error::%s\n' "$resume_token" "$1"
+            exit 1
+          }
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            gitleaks git --redact --no-banner --verbose --log-opts="$BASE_SHA..HEAD"
+            log_opts="--text --no-renames --diff-merges=first-parent $BASE_SHA..HEAD"
           else
-            gitleaks git --redact --no-banner --verbose
+            log_opts="--text --no-renames --diff-merges=first-parent --full-history --all"
           fi
+          git_stderr="$RUNNER_TEMP/git-log.stderr"
+          status=0
+          # shellcheck disable=SC2086 # gitleaks splits --log-opts on spaces too
+          git log -p -U0 $log_opts > /dev/null 2> "$git_stderr" || status=$?
+          cat "$git_stderr"
+          if [ "$status" -ne 0 ] || grep -v -F \
+              -e 'exhaustive rename detection was skipped' \
+              -e 'inexact rename detection was skipped' \
+              -e 'you may want to set your diff.renameLimit' \
+              -e 'See "git help gc" for manual housekeeping' \
+              -e 'Auto packing the repository in background for optimum performance' \
+              "$git_stderr" > /dev/null; then
+            fail "git log exited $status or wrote stderr that stops gitleaks scanning"
+          fi
+          files="$RUNNER_TEMP/git-log.files"
+          # shellcheck disable=SC2086
+          git log --format= --raw --no-abbrev -z --diff-filter=d $log_opts > "$files"
+          if LC_ALL=C tr '\n\0' ' \n' < "$files" | LC_ALL=C grep '\\$'; then
+            fail "gitleaks cannot scan a file whose name ends in a backslash"
+          fi
+          blob="$RUNNER_TEMP/git-log.blob"
+          decoded="$RUNNER_TEMP/decoded"
+          mkdir -p "$decoded"
+          while read -r -d '' _ mode _ sha _ && IFS= read -r -d '' path; do
+            [ "$mode" != 160000 ] || continue # a submodule has no blob
+            git cat-file blob "$sha" > "$blob"
+            LC_ALL=C IFS= read -r -d '' -n 2 mark < "$blob" || true
+            if [ "$mark" = $'\xff\xfe' ] || [ "$mark" = $'\xfe\xff' ]; then
+              printf '%s\n' "$path"
+              fail "gitleaks cannot scan a UTF-16 file, so save it as UTF-8 in the commit that adds it"
+            fi
+            LC_ALL=C IFS= read -r -d '' _ < "$blob" || continue # no NUL byte
+            printf 'decoded %s %s\n' "$sha" "$path"
+            mkdir -p "$decoded/$sha"
+            perl -0777 -ne '
+              for my $letter (qr/([\1-\x7f])\0/, qr/\0([\1-\x7f])/, qr/([\1-\x7f])\0{3}/, qr/\0{3}([\1-\x7f])/) {
+                print "\n", s{$letter|.}{$1 // " "}gser;
+              }' < "$blob" > "$decoded/$sha.txt" || fail "could not decode a file"
+            cp "$decoded/$sha.txt" "$decoded/$sha/${path##*/}"
+          done < "$files"
+          config="$RUNNER_TEMP/gitleaks.toml"
+          printf '[extend]\nuseDefault = true\n' > "$config"
+          # No option stops gitleaks reading this file.
+          rm -f .gitleaksignore
+          gitleaks git --config="$config" --ignore-gitleaks-allow --redact --no-banner --verbose --log-opts="$log_opts"
+          gitleaks dir --config="$config" --ignore-gitleaks-allow --redact --no-banner --verbose "$decoded"

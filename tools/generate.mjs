@@ -45,15 +45,11 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { Type } from "typebox";
-import { Value } from "typebox/value";
-
 import {
-  checkFork,
   effortSection,
   modelsSection,
   overrideSheetBlock,
@@ -61,26 +57,37 @@ import {
   rolesSection,
   setupModelsSection,
 } from "./fork.mjs";
-import { code, codeList, isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
+import { CLAUDE_CODE } from "./harnesses/claude.mjs";
+import { obligationFaults, renderWakeUpVerdicts } from "./harnesses/obligations.mjs";
+import { validateHooks } from "./hook-schema.mjs";
+import {
+  fenceUnder,
+  lineStartingWith,
+  parseFrontmatter,
+  proseLines,
+  section,
+  subSection,
+  tableRows,
+  versionHeadings,
+} from "./markdown.mjs";
+import { loadModels } from "./models.mjs";
+import { agentSkills, COMMANDS_DOC, pluginAgents, publicSkills, slashCommands, validatePluginLayout } from "./plugin-layout.mjs";
+import { isMain, PLUGIN, repoRelative, SKILLS } from "./plugin.mjs";
 import {
   autoRoutingRuntimesSentence,
   declaredUnknowns,
   envOptOutPhrase,
   envOptOutSheetSentence,
   OBLIGED,
-  obligationFaults,
   PLATFORM_ADAPTATION_OPEN,
   platformAdaptation,
   registryFaults,
-  renderWakeUpVerdicts,
   RUNTIMES,
   sessionHookRuntimesSentence,
 } from "./runtimes.mjs";
-import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree, walk } from "./validate-skills.mjs";
+import { markdownFiles, pathIsInside, validateProsePaths, validateSkillsTree } from "./validate-skills.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
-
-export { effortSection };
 
 const VERSIONED_MANIFESTS = [
   ".claude-plugin/marketplace.json",
@@ -100,6 +107,10 @@ export const PORTABLE_ASSETS = [
   },
   { source: "LICENSE-thermos", target: "poteto-mode/references/licenses/LICENSE-thermos" },
   { source: "NOTICE-skills.md", target: "poteto-mode/references/licenses/NOTICE.md" },
+  {
+    source: "plugins/pstack/skills/reflect/scripts/script-lib.mjs",
+    target: "poteto-mode/scripts/shared/script-lib.mjs",
+  },
 ];
 
 // The generator removes every entry of these directories that no planned path
@@ -108,6 +119,7 @@ export const PORTABLE_ASSETS = [
 export const OWNED_DIRS = [
   `${SKILLS}/poteto-mode/references/agents`,
   `${SKILLS}/poteto-mode/references/licenses`,
+  `${SKILLS}/poteto-mode/scripts/shared`,
   ...RUNTIMES.flatMap((runtime) => runtime.ownedDirs ?? []),
 ];
 
@@ -122,42 +134,6 @@ export function stampVersion(text, version, file) {
   }
   return text.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`);
 }
-
-// Yield each prose line or fenced block with its source line offsets.
-// A fence opens at three or more
-// backticks or tildes indented at most three spaces, and closes at the next
-// line that holds nothing but at least as many of the same character.
-export function* markdownBlocks(lines) {
-  for (let i = 0; i < lines.length; i++) {
-    const start = i;
-    const line = lines[i];
-    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (!fence) {
-      yield { line, start };
-      continue;
-    }
-    const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`);
-    i++;
-    while (i < lines.length && !closing.test(lines[i])) i++;
-    yield { line, start, close: i };
-  }
-}
-
-// The release entries' headings in a changelog, newest first, outside code
-// blocks. An entry is a heading whose first word carries a version, at any
-// level or decoration: "# 1.2.3", "## v1.2.3", "## [1.2.3]". A heading without
-// one is not read as an entry, because "## Unreleased" over forgotten work has
-// the shape of a preamble section such as "## About this file". The word is
-// taken whole and searched from the start of each run of digits, so a long
-// run of hashes or digits is read once.
-export function versionHeadings(changelog) {
-  const leadsWithVersion = (line) => /(?:^|\D)\d+\.\d+\.\d/.test(line.match(/^#+\s*(\S*)/)?.[1] ?? "");
-  return proseLines(changelog).filter(leadsWithVersion);
-}
-
-// A Markdown file's lines outside fenced code blocks.
-export const proseLines = (markdown) =>
-  [...markdownBlocks(markdown.split("\n"))].filter((block) => block.close === undefined).map((block) => block.line);
 
 // Plugin auto-update installs by version number (CONTRIBUTING, Releasing), so
 // a CHANGES entry whose VERSION bump was forgotten ships nothing.
@@ -176,210 +152,6 @@ export function assertChangesHeading(changelog, version) {
   const repeated = headings.filter((_, i) => versions.indexOf(versions[i]) !== versions.lastIndexOf(versions[i]));
   if (repeated.length) throw new Error(`CHANGES.md heads two entries with one version:\n${repeated.join("\n")}`);
 }
-
-// Split a Markdown file into its YAML frontmatter and the text after it.
-// `data` is null when the file does not open with a frontmatter block.
-export function parseFrontmatter(text) {
-  const block = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!block) return { data: null, body: text };
-  return { data: Bun.YAML.parse(block[1]) ?? {}, body: text.slice(block[0].length) };
-}
-
-// Validate the shared subset of the Agent Skills contract before deriving any
-// runtime-specific views. Runtime-only frontmatter keys may be ignored by other
-// consumers, but every skill needs a portable name and description.
-export function agentSkills(skillsDir) {
-  const skills = [];
-  for (const entry of readdirSync(skillsDir).sort()) {
-    const path = join(skillsDir, entry, "SKILL.md");
-    if (!statSync(join(skillsDir, entry)).isDirectory() || !existsSync(path)) continue;
-    const front = parseFrontmatter(readFileSync(path, "utf8")).data ?? {};
-    const name = front.name;
-    if (name !== entry) throw new Error(`${path}: frontmatter name "${name}" != directory "${entry}"`);
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) {
-      throw new Error(`${path}: frontmatter name "${name}" is not a portable Agent Skills name`);
-    }
-    const description = front.description;
-    if (typeof description !== "string" || !description) {
-      throw new Error(`${path}: skill has no description frontmatter`);
-    }
-    if (description.length > 1024) {
-      throw new Error(`${path}: description exceeds the portable Agent Skills limit of 1024 characters`);
-    }
-    // CHANGES 0.9.8: on a skill the flag makes the Skill tool refuse the
-    // invocation outright, which breaks the SessionStart mandate. Upstream
-    // ships it on every skill; the sync derivation strips it.
-    if (front["disable-model-invocation"] === true) {
-      throw new Error(`${path}: disable-model-invocation: true breaks model-initiated entry (CHANGES 0.9.8)`);
-    }
-    const userInvocable = front["user-invocable"] !== false;
-    // CHANGES 0.9.9: principle leaves are read by path from poteto-mode and
-    // stay out of the slash menu.
-    if (name.startsWith("principle-") && userInvocable) {
-      throw new Error(`${path}: principle leaves carry user-invocable: false (CHANGES 0.9.9)`);
-    }
-    skills.push({ name, description, userInvocable });
-  }
-  return skills;
-}
-
-// Layout invariants that live outside any one skill.
-export function validatePluginLayout(pluginRoot) {
-  // CHANGES 0.9.13 (#22): Claude Code lists a plugin's commands and its
-  // user-invocable skills in the slash menu, so a command trampoline beside a
-  // same-named skill shows twice.
-  if (existsSync(join(pluginRoot, "commands"))) {
-    throw new Error(`${PLUGIN}/commands/ exists; remove it, since each skill already serves its own slash command and Claude Code would list a command beside it (CHANGES 0.9.13)`);
-  }
-  // #265: Codex reads a root plugin.json with an Agent Plugins $schema ahead
-  // of .codex-plugin/plugin.json, and loads no plugin hooks in that format, so
-  // the SessionStart hook never runs. Each runtime's manifest lives in its own
-  // directory instead.
-  if (existsSync(join(pluginRoot, "plugin.json"))) {
-    throw new Error(`${PLUGIN}/plugin.json exists; Codex then skips the hooks .codex-plugin/plugin.json names (#265)`);
-  }
-  // An "agents" list replaces Claude Code's default agents/ directory, so it
-  // would drop every agent it fails to name.
-  const manifest = join(pluginRoot, ".claude-plugin/plugin.json");
-  if (existsSync(manifest) && Object.hasOwn(JSON.parse(readFileSync(manifest, "utf8")), "agents")) {
-    throw new Error(`${PLUGIN}/.claude-plugin/plugin.json has an "agents" list; Claude Code registers agents/ by default (#293)`);
-  }
-  // #58: a plugin's agents register under the plugin namespace, so a dispatch
-  // of the bare name errors at runtime with "Agent type 'x' not found".
-  const agents = pluginAgentPaths(pluginRoot).map((p) => basename(p, ".md"));
-  const bareDispatches = [];
-  for (const file of markdownFiles(join(pluginRoot, "skills"))) {
-    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
-      // The key is a whole word, but a letter that a backslash escapes does
-      // not extend it: \b would reject the key after the n of a literal "\n".
-      // The text before the key is consumed, not asserted, because a leading
-      // lookbehind scanned a long line about nine times slower.
-      for (const [, name] of line.matchAll(/(?:^|\W|\\[a-z])subagent_type[\s\\"'`*]*[:=][\s\\"'`*]*([a-z0-9-]+)(?![\w-]|\.\w)/g)) {
-        if (agents.includes(name)) {
-          bareDispatches.push(`${repoRelative(pluginRoot, file)}:${i + 1}: subagent_type: "${name}" (use "pstack:${name}")`);
-        }
-      }
-    });
-  }
-  if (bareDispatches.length) {
-    throw new Error(`plugin agents are dispatched by their namespaced name:\n${bareDispatches.join("\n")}`);
-  }
-  // tools/sync.mjs writes an unresolved three-way merge with git's markers and
-  // still advances the pin, so this check is what keeps it out of a release.
-  const markers = [];
-  for (const file of walk(pluginRoot)) {
-    if (!lstatSync(file).isFile()) continue;
-    const raw = readFileSync(file);
-    if (raw.includes(0)) continue;
-    raw.toString("utf8").split("\n").forEach((line, i) => {
-      if (/^(<{7}|\|{7}|={7}|>{7})( |$)/.test(line)) markers.push(`${repoRelative(pluginRoot, file)}:${i + 1}: ${line}`);
-    });
-  }
-  if (markers.length) {
-    throw new Error(`unresolved sync conflict markers; resolve each hunk by hand:\n${markers.join("\n")}`);
-  }
-}
-
-// A public skill is any Agent Skill not marked user-invocable: false (the
-// principle-* leaves). Each has a row in the reference slash-command table.
-export function publicSkills(skillsDir) {
-  return agentSkills(skillsDir)
-    .filter((skill) => skill.userInvocable)
-    .map(({ name }) => name);
-}
-
-const COMMANDS_DOC = "docs/reference.md";
-const COMMAND_TABLE_HEADER = "| command | use it when |";
-
-// The reference table lists each public skill once, in editorial order.
-// Returns [{ name }] in row order; throws when the row set and the
-// public skills disagree, naming each side's leftovers.
-export function slashCommands(markdown, skillNames) {
-  const lines = markdown.split("\n");
-  const range = tableRows(COMMAND_TABLE_HEADER, "|")(lines);
-  if (!range) throw new Error(`${COMMANDS_DOC}: "${COMMAND_TABLE_HEADER}" table header not found`);
-  const rows = lines.slice(range[0], range[1]).map((line, i) => {
-    const m = line.match(/^\| `\/([^`]+)` \| .+ \|$/);
-    if (!m) throw new Error(`${COMMANDS_DOC}: slash-command row ${i + 1} is not "| \`/name\` | text |": ${line}`);
-    return { name: m[1] };
-  });
-  const rowNames = new Set(rows.map((r) => r.name));
-  const skills = new Set(skillNames);
-  const extraRows = [...rowNames].filter((n) => !skills.has(n));
-  const missingRows = [...skills].filter((n) => !rowNames.has(n));
-  if (extraRows.length || missingRows.length) {
-    throw new Error(
-      `${COMMANDS_DOC} slash-command table is out of sync with the public skills` +
-        (extraRows.length ? `; row without a skill: ${extraRows.join(", ")}` : "") +
-        (missingRows.length ? `; skill without a row: ${missingRows.join(", ")}` : ""),
-    );
-  }
-  if (rows.length !== rowNames.size) throw new Error(`${COMMANDS_DOC} slash-command table repeats a command`);
-  return rows;
-}
-
-// Locators find a generator-owned span of a file and return its [start, end)
-// line range, or null when the anchor is absent. The same locator serves the
-// stamp (splice the rendered lines in) and the stray-slug scan (skip the
-// lines it owns), so the two can never disagree about where a region is.
-
-// The body of a "## <title>" section: everything up to the next "## " heading or EOF.
-export const section = (title) => (lines) => {
-  const start = lines.indexOf(`## ${title}`);
-  if (start === -1) return null;
-  let end = start + 1;
-  while (end < lines.length && !lines[end].startsWith("## ")) end++;
-  return [start + 1, end];
-};
-
-// The body of a "### <title>" subsection: everything up to the next "## " or "### " heading or EOF.
-export const subSection = (title) => (lines) => {
-  const start = lines.indexOf(`### ${title}`);
-  if (start === -1) return null;
-  let end = start + 1;
-  while (end < lines.length && !/^#{2,3} /.test(lines[end])) end++;
-  return [start + 1, end];
-};
-
-// The inside of the first ```<lang> fence after the `### N. <title>` step
-// heading. The ordinal is not part of the anchor, so inserting a step above it
-// does not move the region.
-export const fenceUnder = (title, lang) => (lines) => {
-  let inStep = false;
-  for (const { line, start, close } of markdownBlocks(lines)) {
-    if (close !== undefined) {
-      if (inStep && line === "```" + lang) return close < lines.length ? [start + 1, close] : null;
-    } else if (/^ {0,3}#{1,3}(?:\s|$)/.test(line)) {
-      if (inStep) return null;
-      inStep = line.replace(/^### \d+\. /, "### ") === "### " + title;
-    }
-  }
-  return null;
-};
-
-// The rows under a markdown table header (header line, separator, then every
-// consecutive line starting with rowPrefix).
-export const tableRows = (header, rowPrefix) => (lines) => {
-  const start = lines.indexOf(header);
-  if (start === -1) return null;
-  let end = start + 2;
-  while (end < lines.length && lines[end].startsWith(rowPrefix)) end++;
-  return [start + 2, end];
-};
-
-// The lines strictly between the line `open` and the next line `close`.
-const between = (open, close) => (lines) => {
-  const start = lines.indexOf(open);
-  if (start === -1) return null;
-  const end = lines.indexOf(close, start + 1);
-  return end === -1 ? null : [start + 1, end];
-};
-
-// The one line that starts with `prefix`.
-const lineStartingWith = (prefix) => (lines) => {
-  const at = lines.findIndex((l) => l.startsWith(prefix));
-  return at === -1 ? null : [at, at + 1];
-};
 
 function lineRegion(file, name, prefix, ...replacements) {
   return {
@@ -589,103 +361,6 @@ export function applyRegions(file, text, models, { strict = true } = {}) {
   return lines.join("\n");
 }
 
-// A role's "models" names a tier (default, strongest, worker, panel) or lists slugs.
-// A tier resolves to its models and stays on the role as `tier`, so moving a
-// tier is one edit and the Codex mapping can follow the same keys.
-export function resolveModels(models) {
-  return {
-    ...models,
-    roles: models.roles.map((r) =>
-      typeof r.models === "string" ? { ...r, tier: r.models, models: [models.tiers[r.models]].flat() } : r,
-    ),
-  };
-}
-
-const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
-const TIERS = ["default", "strongest", "worker", "panel"];
-
-export const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-// Check models.json's shape and resolve its tiers, throwing with the offending
-// role, tier, or slug named. Parse fails naming the document or entry when the
-// root or a roles entry is missing or not an object, so a typo cannot throw a
-// bare TypeError mid-load.
-// `skillExists(skill)` reports whether a role's skill directory carries a
-// SKILL.md.
-export function parseModels(raw, skillExists) {
-  const fail = (message) => {
-    throw new Error(`models.json: ${message}`);
-  };
-  const unique = (list, owner) => {
-    const seen = new Set();
-    for (const item of list) {
-      if (seen.has(item)) fail(`${owner} lists "${item}" twice`);
-      seen.add(item);
-    }
-  };
-  // A typo that makes the document null or a non-object must name models.json,
-  // not throw a bare TypeError when the first field is read.
-  if (!isObject(raw)) fail("must be an object");
-  for (const key of ["available", "efforts", "roles"]) if (!Array.isArray(raw[key])) fail(`"${key}" must be a list`);
-  for (const key of ["tiers", ...RUNTIMES.filter((runtime) => runtime.key).map((runtime) => runtime.key)]) {
-    if (!isObject(raw[key])) fail(`"${key}" must be an object`);
-  }
-  const available = new Set(raw.available);
-  unique(raw.available, "available");
-  for (const tier of TIERS) {
-    if (!Object.hasOwn(raw.tiers, tier)) fail(`tiers has no "${tier}", which a stamped region renders from`);
-  }
-  const tierLists = new Map();
-  for (const [tier, value] of Object.entries(raw.tiers)) {
-    const slugs = [value].flat();
-    unique(slugs, `tier "${tier}"`);
-    for (const slug of slugs) {
-      if (!available.has(slug)) fail(`tier "${tier}" names "${slug}", which is not in available`);
-    }
-    tierLists.set(slugs.join(), tier);
-  }
-  const labels = new Set();
-  for (const [i, role] of raw.roles.entries()) {
-    // A typo that makes a role entry null or a non-object must name the entry,
-    // not throw a bare TypeError when the first field is read.
-    if (!isObject(role)) fail(`roles[${i}] must be an object`);
-    if (labels.has(role.role)) fail(`role "${role.role}" appears twice`);
-    labels.add(role.role);
-    if (!skillExists(role.skill)) fail(`role "${role.role}" names skill "${role.skill}", which has no SKILL.md`);
-    if (typeof role.models === "string") {
-      if (!Object.hasOwn(raw.tiers, role.models)) {
-        fail(`role "${role.role}" names tier "${role.models}", which tiers does not define`);
-      }
-      continue;
-    }
-    if (!Array.isArray(role.models) || role.models.length === 0) {
-      fail(`role "${role.role}" needs a tier name or a non-empty list of models`);
-    }
-    for (const slug of role.models) {
-      if (!available.has(slug)) fail(`role "${role.role}" names "${slug}", which is not in available`);
-    }
-    const tier = tierLists.get(role.models.join());
-    if (tier) fail(`role "${role.role}" lists tier "${tier}" literally; name the tier`);
-  }
-  unique(raw.efforts, "efforts");
-  for (const level of raw.efforts) {
-    if (!EFFORT_LEVELS.includes(level)) fail(`effort "${level}" is not one of ${EFFORT_LEVELS.join(", ")}`);
-  }
-  if (!raw.efforts.includes(raw.defaultEffort) && raw.defaultEffort !== "session") {
-    fail(`defaultEffort "${raw.defaultEffort}" is not an effort level or "session"`);
-  }
-  for (const runtime of RUNTIMES) runtime.checkModels?.(raw[runtime.key], { raw, fail, unique, isObject });
-  checkFork(raw, fail);
-  return resolveModels(raw);
-}
-
-export function loadModels(root = repo) {
-  const skillsDir = join(root, SKILLS);
-  return parseModels(JSON.parse(readFileSync(join(root, PLUGIN, "models.json"), "utf8")), (skill) =>
-    existsSync(join(skillsDir, skill, "SKILL.md")),
-  );
-}
-
 // Frontmatter keys only Cursor reads. The port drops each with any indented
 // continuation lines and blank paragraphs.
 const CURSOR_ONLY_KEYS = /^(?:mode|icon|color|reminder|is_background):/;
@@ -732,34 +407,6 @@ export function deriveSkill(file, text, models, leads) {
   return applyRegions(file, lines.join("\n"), models, { strict: false });
 }
 
-// Every agent file the plugin ships. Claude Code registers the agents/
-// directory by default, so plugin.json carries no "agents" list.
-export function pluginAgentPaths(pluginRoot) {
-  const dir = join(pluginRoot, "agents");
-  return existsSync(dir)
-    ? readdirSync(dir)
-        .filter((f) => f.endsWith(".md"))
-        .sort()
-        .map((f) => `./agents/${f}`)
-    : [];
-}
-
-// Claude Code's loader tolerates frontmatter that strict YAML rejects, so an
-// agent file can load locally and still be unreadable to another parser.
-function validateAgentFrontmatter(pluginRoot) {
-  const failures = pluginAgentPaths(pluginRoot).flatMap((path) => {
-    try {
-      const { data } = parseFrontmatter(readFileSync(join(pluginRoot, path), "utf8"));
-      if (!data?.name || !data?.description) return [`${path}: frontmatter needs a name and a description`];
-      const file = basename(path, ".md");
-      return data.name === file ? [] : [`${path}: frontmatter name "${data.name}" != file name "${file}"`];
-    } catch (err) {
-      return [`${path}: ${err.message}`];
-    }
-  });
-  if (failures.length) throw new Error(`agent frontmatter is not readable YAML:\n${failures.join("\n")}`);
-}
-
 // After stamping, skill prose outside the regions the generator owns may name
 // no model: a full claude-* ID is rejected by the Agent tool, and a backticked
 // family name hard-codes a default that belongs in models.json.
@@ -789,132 +436,6 @@ export function strayModelSlugs(file, text, models) {
   return strays;
 }
 
-// The hook handler shapes Claude Code documents, one schema per `type`
-// (https://code.claude.com/docs/en/hooks, "Hook handler fields"), plus Codex's
-// commandWindows and Copilot's powershell on a command hook. A key no type
-// lists is a fault, so a misspelt override cannot be dropped without notice.
-const HOOK_FIELDS = {
-  if: Type.Optional(Type.String()),
-  timeout: Type.Optional(Type.Number()),
-  statusMessage: Type.Optional(Type.String()),
-  once: Type.Optional(Type.Boolean()),
-};
-const hookType = (type, fields) =>
-  Type.Object({ type: Type.Literal(type), ...fields, ...HOOK_FIELDS }, { additionalProperties: false });
-const HOOK_TYPES = {
-  command: hookType("command", {
-    command: Type.String(),
-    commandWindows: Type.Optional(Type.String()),
-    powershell: Type.Optional(Type.String()),
-    args: Type.Optional(Type.Array(Type.String())),
-    async: Type.Optional(Type.Boolean()),
-    asyncRewake: Type.Optional(Type.Boolean()),
-    shell: Type.Optional(Type.Union([Type.Literal("bash"), Type.Literal("powershell")])),
-  }),
-  http: hookType("http", {
-    url: Type.String(),
-    headers: Type.Optional(Type.Record(Type.String(), Type.String())),
-    allowedEnvVars: Type.Optional(Type.Array(Type.String())),
-  }),
-  mcp_tool: hookType("mcp_tool", {
-    server: Type.String(),
-    tool: Type.String(),
-    input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-  }),
-  prompt: hookType("prompt", { prompt: Type.String(), model: Type.Optional(Type.String()) }),
-  agent: hookType("agent", { prompt: Type.String(), model: Type.Optional(Type.String()) }),
-};
-const MATCHER_GROUP = Type.Object(
-  { matcher: Type.Optional(Type.String()), hooks: Type.Array(Type.Object({ type: Type.String() })) },
-  { additionalProperties: false },
-);
-const HOOKS_FILE = Type.Object({ hooks: Type.Record(Type.String(), Type.Array(MATCHER_GROUP)) });
-
-// typebox reports an unknown key twice, as a false schema at the key and as
-// additionalProperties on its object; the second names every such key.
-function shapeFaults(schema, value, subject) {
-  return [...Value.Errors(schema, value)]
-    .filter((error) => error.keyword !== "boolean")
-    .map((error) =>
-      error.keyword === "additionalProperties"
-        ? `unknown key ${error.params.additionalProperties.join(", ")}`
-        : `${error.instancePath.slice(1).replaceAll("/", ".") || subject} ${error.message}`,
-    );
-}
-
-// A hooks file must have the documented shape, every ${<root>}/<path> a
-// command hook names must exist in the plugin, and one the command executes
-// directly must be executable, or the SessionStart hook fails silently for
-// every user.
-// The root is the variable the runtime exports with the plugin's directory.
-export function validateHooks(hooksJson, { statOf, file = "hooks/hooks.json", root = "CLAUDE_PLUGIN_ROOT", checkExecutable = true }) {
-  const raw = JSON.parse(hooksJson);
-  const faults = shapeFaults(HOOKS_FILE, raw, "file");
-  if (faults.length) throw new Error(`${file}:\n  ${faults.join("\n  ")}`);
-  for (const [event, groups] of Object.entries(raw.hooks)) {
-    for (const hook of groups.flatMap((group) => group.hooks)) {
-      const schema = Object.hasOwn(HOOK_TYPES, hook.type) ? HOOK_TYPES[hook.type] : undefined;
-      if (!schema) {
-        faults.push(`${event}: hook type "${hook.type}" is not one of ${Object.keys(HOOK_TYPES).join(", ")}`);
-        continue;
-      }
-      const shape = shapeFaults(schema, hook, "hook");
-      if (shape.length) {
-        faults.push(...shape.map((fault) => `${event}: ${fault}`));
-        continue;
-      }
-      if (hook.type !== "command") continue;
-      // Copilot runs powershell on Windows in place of command, and PowerShell
-      // reads the root from $env. `exit 0`, a PreToolUse hook that leaves each
-      // call to Copilot, is the one override that names no plugin file.
-      const commands = [
-        [hook.command, `\\$\\{${root}\\}/`],
-        [hook.commandWindows, `\\$\\{${root}\\}/`],
-        [hook.powershell === "exit 0" ? undefined : hook.powershell, `\\$env:${root}/`],
-      ];
-      for (const [command, reference] of commands) {
-        if (command === undefined) continue;
-        const refs = [...command.matchAll(new RegExp(`${reference}([^"\\s]+)`, "g"))].map((m) => m[1]);
-        if (!refs.length) {
-          faults.push(`${event}: command does not reference \${${root}}: ${command}`);
-          continue;
-        }
-        const executed = command.replace(/^"/, "").startsWith(`\${${root}}/`);
-        refs.forEach((rel, i) => {
-          const st = statOf(rel);
-          if (!st) faults.push(`${event}: ${rel} does not exist in the plugin`);
-          else if (checkExecutable && i === 0 && executed && !(st.mode & 0o111)) faults.push(`${event}: ${rel} is not executable`);
-        });
-      }
-    }
-  }
-  if (faults.length) throw new Error(`${file}:\n  ${faults.join("\n  ")}`);
-}
-
-// Every file the generator writes, as exact text by repo-relative path,
-// computed from the sources under `root` without writing. Any other entry in
-// an owned directory is an orphan. Throws when a source cannot be planned.
-// Without `models`, plan loads the model policy from `root` itself.
-// The Claude agents: the frontmatter name and description, and the body after
-// the frontmatter as instructions.
-export function claudeAgents(root) {
-  const dir = `${PLUGIN}/agents`;
-  return readdirSync(join(root, dir))
-    .filter((file) => file.endsWith(".md"))
-    .sort()
-    .map((file) => {
-      const text = readFileSync(join(root, dir, file), "utf8");
-      const front = text.match(/^---\n([\s\S]*?)\n---\n/);
-      if (!front) throw new Error(`${dir}/${file}: no frontmatter`);
-      const name = front[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
-      const description = front[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
-      if (!name || !description) throw new Error(`${dir}/${file}: frontmatter needs name and description`);
-      return { file: `${dir}/${file}`, name, description, instructions: text.slice(front[0].length).trim() };
-    });
-}
-
-const requiredHookMandateCopies = [];
-
 const isRoutingCriteriaIntro = (line) => line.endsWith("when a task meets any of these:");
 
 function routingCriteriaRange(lines, file) {
@@ -928,6 +449,10 @@ function routingCriteriaRange(lines, file) {
   return [start, end + 2];
 }
 
+// Every file the generator writes, as exact text by repo-relative path,
+// computed from the sources under `root` without writing. Any other entry in
+// an owned directory is an orphan. Throws when a source cannot be planned.
+// Without `models`, plan loads the model policy from `root` itself.
 export function plan(root, models) {
   const read = (rel) => readFileSync(join(root, rel), "utf8");
   const version = read("VERSION").trim();
@@ -959,7 +484,7 @@ export function plan(root, models) {
   // Checked here so a table that disagrees with the public skills fails before anything is written.
   slashCommands(read(COMMANDS_DOC), publicSkills(join(root, SKILLS)));
   const skills = agentSkills(join(root, SKILLS));
-  const agents = claudeAgents(root);
+  const agents = pluginAgents(join(root, PLUGIN));
   for (const runtime of RUNTIMES.filter((r) => r.stampManifest)) {
     stamp(runtime.manifest, (text) =>
       runtime.stampManifest(text, { skills: skills.map(({ name }) => name) }),
@@ -985,19 +510,19 @@ export function plan(root, models) {
   }
   put(`${PLUGIN}/LICENSE`, read("LICENSE"));
   // Stamp the shared routing criteria and routing paragraph from
-  // session-start-context.md into every Build mandate copy so they never drift.
+  // session-start-context.md into every Build mandate copy so they never drift:
+  // the ones the rows name, and any other file that opens the same way.
   const hookDir = `${PLUGIN}/hooks`;
-  const baseMandate = "session-start-context.md";
-  const baseMandatePath = `${hookDir}/${baseMandate}`;
-  const baseLines = read(baseMandatePath).split("\n");
-  const sharedCriteria = baseLines.slice(...routingCriteriaRange(baseLines, baseMandatePath));
-  const mandateCopies = new Set(requiredHookMandateCopies);
+  const baseMandate = `${hookDir}/session-start-context.md`;
+  const baseLines = read(baseMandate).split("\n");
+  const sharedCriteria = baseLines.slice(...routingCriteriaRange(baseLines, baseMandate));
+  const mandateCopies = new Set(RUNTIMES.filter((runtime) => runtime.mandate).map((runtime) => `${PLUGIN}/${runtime.mandate}`));
   for (const entry of readdirSync(join(root, hookDir)).sort()) {
-    if (entry === baseMandate || mandateCopies.has(entry) || !entry.endsWith(".md")) continue;
-    if (read(`${hookDir}/${entry}`).split("\n").some(isRoutingCriteriaIntro)) mandateCopies.add(entry);
-  }
-  for (const entry of mandateCopies) {
     const rel = `${hookDir}/${entry}`;
+    if (rel === baseMandate || mandateCopies.has(rel) || !entry.endsWith(".md")) continue;
+    if (read(rel).split("\n").some(isRoutingCriteriaIntro)) mandateCopies.add(rel);
+  }
+  for (const rel of mandateCopies) {
     stamp(rel, (text) => {
       const lines = text.split("\n");
       const [start, end] = routingCriteriaRange(lines, rel);
@@ -1124,15 +649,12 @@ export function problems(root, models) {
   // Windows stat modes cannot represent the POSIX execute bits; Unix checks
   // still verify them, and every host checks that the hook paths exist.
   const checkExecutable = process.platform !== "win32";
-  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
-  attempt(() => validatePluginLayout(pluginRoot));
-  attempt(() => validateAgentFrontmatter(pluginRoot));
-  const hooksFiles = [
-    { file: "hooks/hooks.json" },
-    ...packages.flatMap(({ runtime, manifest }) =>
-      (runtime.hooks?.(manifest) ?? []).map((file) => ({ file, root: runtime.pluginRootVar })),
-    ),
-  ];
+  const claude = attempt(() => JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`))) ?? {};
+  for (const packaged of packages) attempt(() => packaged.runtime.validate({ ...packaged, claude, read, pathExists, statOf, checkExecutable, agentSkills: (dir) => agentSkills(join(root, dir)), readdir: (rel) => readdirSync(join(root, rel)) }));
+  attempt(() => validatePluginLayout(pluginRoot, pluginAgents(pluginRoot, (message) => failures.push(message))));
+  const hooksFiles = [{ runtime: CLAUDE_CODE }, ...packages]
+    .filter(({ runtime }) => runtime.hookSchema === "claude")
+    .flatMap(({ runtime, manifest }) => runtime.hookSources(manifest).map((file) => ({ file, root: runtime.pluginRootVar })));
   for (const { file, root } of hooksFiles) {
     attempt(() => validateHooks(readFileSync(join(pluginRoot, file), "utf8"), { statOf, file, root, checkExecutable }));
   }

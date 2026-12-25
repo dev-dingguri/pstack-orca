@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RUNTIMES, sessionHookOffIn, sheetReadersIn, WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/runtimes.mjs";
-import { everyRoleSheet, sessionHookOffCases } from "./session-hook-off.mjs";
+import { WINDOWS_COMMAND_FORMS, windowsSessionStart } from "../tools/harnesses/obligations.mjs";
+import { RUNTIMES, sessionHookOffIn, sheetReadersIn } from "../tools/runtimes.mjs";
+import { sessionHookOffCases } from "./session-hook-off.mjs";
+import { expectedText, offCase, pluginCopy, pluginRoot, textOf } from "./session-hook-commands.mjs";
 import { sessionHookValues, sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 
 const TESTS = "tests/session-hook-windows.test.mjs";
-const pluginRoot = fileURLToPath(new URL("../plugins/pstack/", import.meta.url));
-
 const rowsWithWindowsCommand = RUNTIMES.filter((row) => WINDOWS_COMMAND_FORMS.includes(row.windowsHook.form));
 
 // The SessionStart command a row's declared Windows form runs, through the
@@ -22,8 +22,6 @@ const windowsCommand = (name) =>
     RUNTIMES.find((row) => row.name === name),
     (file) => readFileSync(join(repoRoot, file), "utf8"),
   );
-
-const mandate = readFileSync(join(pluginRoot, "hooks/session-start-context.md"), "utf8");
 
 function windowsHookEnv(fixture, profile) {
   const env = {
@@ -40,33 +38,23 @@ function windowsHookEnv(fixture, profile) {
   return env;
 }
 
-function runHook({ sheet, codexHome, homeSheet, context = mandate, host = "cmd", sessionHook } = {}) {
+// Run `start` against a plugin copy at a path with spaces, under a fresh user
+// profile with `sheet` in its `sheetDir`. `change` gets the plugin root after
+// the copy. CI runs this file with --concurrent, where scratch() throws.
+function inFixture({ sheet, sheetDir, sessionHook, change }, start) {
   const fixture = mkdtempSync(join(tmpdir(), "pstack windows hook "));
   try {
-    const plugin = join(fixture, "plugin with spaces");
+    const plugin = pluginCopy(join(fixture, "plugin with spaces"));
     const profile = join(fixture, "user profile");
-    const sheetRoot = codexHome ? join(fixture, "codex home") : join(profile, ".codex");
-    cpSync(join(pluginRoot, "hooks"), join(plugin, "hooks"), { recursive: true });
-    for (const [dir, content] of [[join(profile, ".codex"), homeSheet], [sheetRoot, sheet]]) {
-      if (content !== undefined) {
-        mkdirSync(dir, { recursive: true });
-        writeSheet(join(dir, "pstack-models.md"), content);
-      }
+    const sheetRoot = join(profile, sheetDir);
+    change?.(plugin);
+    if (sheet !== undefined && sheet !== null) {
+      mkdirSync(sheetRoot, { recursive: true });
+      writeSheet(join(sheetRoot, "pstack-models.md"), sheet);
     }
-    const contextPath = join(plugin, "hooks/session-start-context.md");
-    if (context === null) rmSync(contextPath);
-    else writeFileSync(contextPath, context);
-    const command = windowsCommand("Codex").replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin);
-    const env = { ...windowsHookEnv(fixture, profile), CLAUDE_PLUGIN_ROOT: plugin };
-    if (codexHome !== undefined) env.CODEX_HOME = codexHome ? sheetRoot : "";
+    const env = windowsHookEnv(fixture, profile);
     if (sessionHook !== undefined) env.PSTACK_SESSION_HOOK = sessionHook;
-    const executable = host === "cmd" ? process.env.ComSpec ?? "cmd.exe" : "powershell.exe";
-    const args = host === "cmd" ? ["/d", "/s", "/c", command] : ["-NoProfile", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")];
-    const result = spawnSync(executable, args, {
-      env,
-      encoding: "utf8",
-      windowsVerbatimArguments: host === "cmd",
-    });
+    const result = start({ fixture, plugin, profile, sheetRoot, env });
     if (result.error) throw result.error;
     return { status: result.status, out: result.stdout, err: result.stderr };
   } finally {
@@ -74,11 +62,33 @@ function runHook({ sheet, codexHome, homeSheet, context = mandate, host = "cmd",
   }
 }
 
+const system32 = join(process.env.SystemRoot ?? "", "System32");
+const cmdExe = process.env.ComSpec ?? join(system32, "cmd.exe");
+const encoded = (command) => ["-NoProfile", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")];
+const without = (file) => (plugin) => rmSync(join(plugin, "hooks", file));
+const holding = (file, text) => (plugin) => writeFileSync(join(plugin, "hooks", file), text);
+
+function runHook({ codexHome, homeSheet, host = "cmd", ...options } = {}) {
+  return inFixture({ sheetDir: codexHome ? join("..", "codex home") : ".codex", ...options }, ({ plugin, profile, sheetRoot, env }) => {
+    if (homeSheet !== undefined) {
+      mkdirSync(join(profile, ".codex"), { recursive: true });
+      writeSheet(join(profile, ".codex", "pstack-models.md"), homeSheet);
+    }
+    const command = windowsCommand("Codex").replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin);
+    env.CLAUDE_PLUGIN_ROOT = plugin;
+    if (codexHome !== undefined) env.CODEX_HOME = codexHome ? sheetRoot : "";
+    if (host === "powershell") return spawnSync("powershell.exe", encoded(command), { env, encoding: "utf8" });
+    return spawnSync(cmdExe, ["/d", "/s", "/c", command], { env, encoding: "utf8", windowsVerbatimArguments: true });
+  });
+}
+
 // CI's Windows job sets this, so a platform check that misfires fails there
 // instead of skipping every test.
 const required = process.env.PSTACK_REQUIRE_WINDOWS_HOOK === "1";
 
 describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
+  const mandate = expectedText("Codex");
+
   test("injects the shared context without a sheet or Bash", () => {
     expect(runHook()).toEqual({ status: 0, out: mandate, err: "" });
     const result = runHook({ host: "powershell" });
@@ -114,11 +124,11 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
 
   test("writes UTF-8 context without an added newline", () => {
     const context = "Routing context: 中文 café 🚀";
-    expect(runHook({ context })).toEqual({ status: 0, out: context, err: "" });
+    expect(runHook({ change: holding("session-start-context.md", context) })).toEqual({ status: 0, out: context, err: "" });
   });
 
   test("fails when the context cannot be read", () => {
-    const result = runHook({ context: null });
+    const result = runHook({ change: without("session-start-context.md") });
     expect(result.status).not.toBe(0);
     expect(result.out).toBe("");
     expect(result.err).not.toBe("");
@@ -138,16 +148,18 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows Codex Sessio
   }
 });
 
-const sheetChecks = {
-  Codex: (sheet, off) => expect(runHook({ sheet })).toEqual({ status: 0, out: off ? "" : mandate, err: "" }),
+// Each row's declared Windows command, run as its runtime runs it.
+const RUNNERS = {
+  Codex: runHook,
 };
 
 // Runs on every platform, so a new row with a Windows command fails here
 // before any Windows runner sees it.
-test("every row that declares a Windows command runs the sheet cases here", () => {
-  const declared = rowsWithWindowsCommand.map((row) => row.name).sort();
-  expect(declared).toEqual(Object.keys(sheetChecks).sort());
-  expect(sheetReadersIn(TESTS).map((reader) => reader.runtime).sort()).toEqual(declared);
+test("every row that declares a Windows command runs its cases here", () => {
+  const run = Object.keys(RUNNERS).sort();
+  expect(run).toEqual(rowsWithWindowsCommand.map((row) => row.name).sort());
+  expect(run).toEqual(sheetReadersIn(TESTS).map((reader) => reader.runtime).sort());
+  expect(run).toEqual(sessionHookOffIn(TESTS).sort());
 });
 
 // The suites below run on Windows only, so this reads each command where a
@@ -159,28 +171,16 @@ test.each(rowsWithWindowsCommand.map((row) => [row.name, row.windowsHook.form]))
 });
 
 for (const { runtime, file } of sheetReadersIn(TESTS)) {
-  describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through ${file.split("/").at(-1)}`, () => {
+  describe.skipIf(process.platform !== "win32" && !required)(`Windows ${runtime} SessionStart hook, through its declared command`, () => {
     for (const { name, sheet, off } of sheetCasesFor(runtime, file, TESTS)) {
-      test(`${off ? "leaves out the mandate" : "injects the context"} when the sheet has ${name}`, () => sheetChecks[runtime](sheet, off));
+      test(`${off ? "leaves out the mandate" : "injects the context"} when the sheet has ${name}`, () => expect(textOf(RUNNERS[runtime]({ sheet }))).toBe(expectedText(runtime, { off })));
     }
   });
 }
 
-// What `session hook: off` does through each row's Windows command, against
-// the form the row declares.
-const output = ({ status, out, err }) => {
-  expect({ status, err }).toEqual({ status: 0, err: "" });
-  return out;
-};
-const offRuns = {
-  Codex: { run: (sheet) => output(runHook({ sheet: sheet ?? undefined })), mandate: mandate.trimEnd(), sheet: everyRoleSheet("gpt-5.5") },
-};
-
-test("every row that names this file for its session hook off cases runs them here", () => {
-  expect(Object.keys(offRuns).sort()).toEqual(sessionHookOffIn(TESTS).sort());
-  expect(Object.keys(offRuns).sort()).toEqual(rowsWithWindowsCommand.map((row) => row.name).sort());
-});
-
 describe.skipIf(process.platform !== "win32" && !required)("Windows session hook: off", () => {
-  for (const [runtime, config] of Object.entries(offRuns)) sessionHookOffCases(runtime, TESTS, config);
+  for (const [runtime, start] of Object.entries(RUNNERS)) {
+    const config = offCase(runtime, start);
+    sessionHookOffCases(runtime, TESTS, config);
+  }
 });

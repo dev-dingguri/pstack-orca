@@ -21,6 +21,3 @@ plugins/pstack/skills/statechart/scripts/node_modules/
 __pycache__/
 # bun installs the typebox peer for the generator
 /node_modules/
-
-# Lake build output for the Lean models
-/lean/.lake/

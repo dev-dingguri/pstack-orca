@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validateHooks } from "../tools/generate.mjs";
-import { validateCodexMarketplace } from "../tools/runtimes.mjs";
+import { validateCodexMarketplace } from "../tools/harnesses/codex.mjs";
+import { validateHooks } from "../tools/hook-schema.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 

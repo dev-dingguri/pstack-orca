@@ -10,34 +10,8 @@
 import { SKILLS } from "./plugin.mjs";
 
 import { CLAUDE_CODE } from "./harnesses/claude.mjs";
-import codex, { codexModelNamesSection, validateCodexMarketplace } from "./harnesses/codex.mjs";
-
-import {
-  obligationFaults,
-  registryFaults as checkRegistry,
-  renderWakeUpVerdicts,
-  SESSION_HOOK_OFF_FORMS,
-  WAKE_UP_ANSWERS,
-  WINDOWS_COMMAND_FORMS,
-  WINDOWS_HOOK_FORMS,
-  windowsSessionStart,
-} from "./harnesses/obligations.mjs";
-import { roleSkills, SESSION_START_STATUS } from "./harnesses/shared.mjs";
-
-export {
-  CLAUDE_CODE,
-  codexModelNamesSection,
-  obligationFaults,
-  renderWakeUpVerdicts,
-  roleSkills,
-  SESSION_HOOK_OFF_FORMS,
-  SESSION_START_STATUS,
-  validateCodexMarketplace,
-  WAKE_UP_ANSWERS,
-  WINDOWS_COMMAND_FORMS,
-  WINDOWS_HOOK_FORMS,
-  windowsSessionStart,
-};
+import codex from "./harnesses/codex.mjs";
+import { registryFaults as checkRegistry } from "./harnesses/obligations.mjs";
 
 export const RUNTIMES = [codex].map((runtime) => ({
   ...runtime,
